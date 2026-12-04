@@ -1,0 +1,744 @@
+#!/usr/bin/env bash
+# swarm — shared backlog for a run of parallel agents, installed by
+# agent-global-instructions (customize.sh --global copies this to
+# ~/.local/bin/swarm).
+#
+# The lead writes one self-sufficient task per file; workers claim a task, write
+# a result, and mark it done. Everything is plain files in the run directory
+# (the shared context dir, ~/.ai-context/<slug>/), so any host that can run a
+# shell command can take part. No jq, no network; bash 3.2 compatible.
+#
+# Run dir:
+#   TASK.md  STATE.md          the brief (Goal, Budget, Stop when) and rolling summary — the lead's
+#   tasks/<id>.md              one task per file — the lead writes; nobody else
+#   claims/<id>/claim          the claim: created exclusively (bash noclobber, O_EXCL), so exactly one
+#                              claimer wins; atomic on a LOCAL filesystem. Beside it: agent, token
+#   results/<id>.md            the claiming worker's output
+#   done/<id>                  written by `swarm done` once the result and check pass
+#   parked/<id>                a gate the task hit: the question for the user
+#   waves/<n>                  one file per started wave, created exclusively so waves cannot overrun the budget
+#
+# Every lock and claim is an exclusive file create done by the shell itself (`set -C; : > file`), never
+# the exit status of an external mkdir: some coreutils (uutils) do not make mkdir exclusive under races.
+# Like any lock file this needs a local filesystem; a network share breaks it.
+#
+# A task file opens with `key: value` header lines, then a line that is exactly
+# `---`, then the brief. Keys: id, title, deps (space-separated ids), check
+# (optional shell command that must exit 0 for the task to count as done; run
+# from --repo or the cwd). A check is the lead's code, run with the worker's
+# permissions: never put a command in one that you would not run yourself.
+# `add` refuses a dep that is not already a task, so a dependency cycle cannot
+# be written, and refuses an empty brief.
+#
+# Names (ids, agents, slugs) are letters, digits, . _ - only, never starting
+# with . or -. "First open task" means the first in `tasks/*.md` byte order, so
+# zero-pad ids you want claimed in sequence (t01, t02, ... t10). An agent holds
+# one active (unparked, not done) claim at a time.
+#
+# Usage:
+#   swarm init <slug>                      create the run dir, seed TASK.md if missing; print the path
+#   swarm add <id> <title> [--deps "a b"] [--check CMD]
+#                                          lead: write tasks/<id>.md, body from stdin
+#   swarm wave                             lead: start the next wave; refuses past `Max waves:`
+#   swarm claim <agent> [<id>]             claim the first open task whose deps are done (or the
+#                                          named one); print its path. Needs a started wave.
+#   swarm done <id> <agent> [--repo DIR]   needs your claim, a non-empty results/<id>.md, and a
+#                                          passing check; writes done/<id>
+#   swarm park <id> <agent> <question>     record a gate; the task and its dependents stop
+#   swarm asks                             every parked question, in one batch
+#   swarm release <id>                     lead: free a stuck claim (also clears a park on it); the
+#                                          old result is moved aside to results/<id>.md.released-<time>
+#   swarm status                           one tally line, ending in a verdict, for a /goal checker
+#   swarm provenance <branch> [--repo DIR] may an agent resolve a conflict with <branch>? Run from
+#                                          the integration tree, BEFORE merging (see below)
+#
+# Options: --run <dir>, --repo <dir>, -h/--help, anywhere, but only until a bare `--`, which ends
+# options: put --run BEFORE it (swarm park --run <dir> <id> <agent> -- "<question>"). --deps may
+# repeat (they add up); --check may not. --repo is only for done and provenance.
+# Run dir resolution: --run <dir>, else $SWARM_RUN, else the cwd if it has tasks/.
+# (`init` creates ~/.ai-context/<slug>/, or --run <dir> if given.)
+#
+# Status line: swarm <slug>: N tasks · d done · c claimed · p parked · o open
+#   (r runnable, g gated) · wave w/max → <verdict>
+# gated = transitively blocked on a parked task. Verdict, first match wins:
+#   empty (no tasks) · done (all done) · budget spent (`swarm wave` was refused at the
+#   cap, so waves/.spent exists; wave >= max, nothing claimed, runnable tasks remain) ·
+#   waiting on user (nothing claimed or runnable, p > 0) · stuck (nothing claimed or
+#   runnable, nothing parked: a dependency is missing) · no budget (TASK.md has no
+#   `Max waves:` line, so no wave can start) · running
+# A wave that has just started is `running`, never `budget spent`: that verdict needs the
+# refused `swarm wave`. `Max review rounds:` in TASK.md is the lead's to enforce, not swarm's.
+#
+# provenance: git has no notion of an agent, so agents mark their commits with a trailer:
+#   git commit --trailer "Agent: <name>"   (a trailer only counts in the final paragraph)
+# `swarm provenance <branch>` finds the files that would conflict (git merge-tree, git >= 2.38,
+# writes only loose objects, no merge is started), lists on BOTH sides the commits since the
+# merge base that touch them (--full-history, so a human's merge resolution that matches one
+# parent is not hidden), and checks for uncommitted edits to those files in this tree and in
+# the worktree where <branch> is checked out. A commit with no Agent trailer, or any uncommitted
+# edit, is human work. Prints one line per file, then a verdict line:
+#   provenance: agents only (<n> files, <m> commits)            exit 0
+#   provenance: human work in <file> (<short hash|uncommitted>) exit 1
+#   provenance: no conflict                                     exit 0
+# Exit 2 if a merge is already in progress, git is older than 2.38, or <branch> is not usable.
+#
+# Not a cross-machine backlog: a shared network filesystem breaks exclusive create
+# atomicity. Claims never expire (the lead releases). Nothing here wakes or
+# schedules an agent.
+#
+# Exit codes: 0 ok · 1 refused (task exists, no such task or dep, claim is not
+#   yours, task parked, agent already holds a claim, completion in progress) ·
+#   2 usage, no run dir, or provenance cannot run · 3 nothing claimable (the reason is on stderr) ·
+#   4 wave budget spent, or no wave started yet · 5 completion refused (no
+#   result, or the check failed). `provenance` uses 0 agents only or no conflict,
+#   1 human work found, 2 could not check.
+set -uo pipefail
+LC_ALL=C; export LC_ALL
+
+usage() { awk 'NR>1 && $0 !~ /^#/ {exit} NR>1 {sub(/^# ?/,""); print}' "$0"; }
+fail() { local rc="$1"; shift; echo "swarm: $*" >&2; exit "$rc"; }
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+
+# excl <file>: create the file only if it does not exist, or fail. The shell opens it with
+# O_CREAT|O_EXCL (noclobber), so exactly one of any number of concurrent callers gets 0.
+# This is the only exclusivity primitive here: nothing relies on an external mkdir's exit status.
+excl() { ( set -C; : > "$1" ) 2>/dev/null; }
+
+# Lock files this process holds are released on every way out, signals included.
+LOCK_AGENT="" LOCK_COMP=""
+release_locks() {
+  [ -n "$LOCK_AGENT" ] && rm -f "$LOCK_AGENT" 2>/dev/null
+  [ -n "$LOCK_COMP" ] && rm -f "$LOCK_COMP" 2>/dev/null
+  LOCK_AGENT="" LOCK_COMP=""
+  return 0
+}
+trap release_locks EXIT
+trap 'exit 130' INT HUP
+trap 'exit 143' TERM
+
+# A name becomes a path component, so this is the trust boundary.
+valid_name() {
+  case "$1" in ''|.*|-*|*[!A-Za-z0-9._-]*) return 1;; esac
+  return 0
+}
+
+# put <dest>: stdin -> dest, via a temp file in the same directory + mv, so a
+# reader never sees half a file.
+put() {
+  local t
+  t="$(mktemp "$(dirname "$1")/.swarm.XXXXXX")" || return 1
+  if cat > "$t" && chmod 0644 "$t" && mv -f "$t" "$1"; then return 0; fi
+  rm -f "$t"; return 1
+}
+
+# create_new <src> <dest>: copy src to dest only if dest does not exist. Uses
+# noclobber (O_CREAT|O_EXCL), which needs no hard-link support. 0 created,
+# 1 dest already exists, 2 could not write.
+create_new() {
+  local rc
+  ( set -C; cat "$1" > "$2" ) 2>/dev/null; rc=$?
+  [ "$rc" -eq 0 ] && { chmod 0644 "$2" 2>/dev/null; return 0; }
+  [ -e "$2" ] && return 1
+  return 2
+}
+
+# ---- args -------------------------------------------------------------------
+[ $# -gt 0 ] || { usage >&2; exit 2; }
+cmd="$1"; shift
+case "$cmd" in
+  -h|--help|help) usage; exit 0;;
+  init|add|claim|done|park|asks|release|wave|status|provenance) ;;
+  *) fail 2 "unknown command: $cmd (see swarm --help)";;
+esac
+
+f_run="" f_repo="" f_deps="" f_check="" f_check_n=0 endopts=""
+n=0 p1="" p2="" p3=""
+while [ $# -gt 0 ]; do
+  if [ -z "$endopts" ]; then
+    case "$1" in
+      --)      endopts=1; shift; continue;;
+      -h|--help) usage; exit 0;;
+      --run)   [ $# -ge 2 ] && [ -n "$2" ] || fail 2 "--run needs a directory"; f_run="$2"; shift 2; continue;;
+      --repo)  [ "$cmd" = "done" ] || [ "$cmd" = provenance ] || fail 2 "--repo is only for done and provenance"
+               [ $# -ge 2 ] && [ -n "$2" ] || fail 2 "--repo needs a directory"; f_repo="$2"; shift 2; continue;;
+      --deps)  [ "$cmd" = add ] || fail 2 "--deps is only for add"
+               [ $# -ge 2 ] || fail 2 "--deps needs a value"; f_deps="${f_deps:+$f_deps }$2"; shift 2; continue;;
+      --check) [ "$cmd" = add ] || fail 2 "--check is only for add"
+               [ "$f_check_n" -eq 0 ] || fail 2 "--check may be given once (join commands with &&)"
+               [ $# -ge 2 ] && [ -n "$2" ] || fail 2 "--check needs a command"; f_check="$2"; f_check_n=1; shift 2; continue;;
+      -?*)     fail 2 "unknown option: $1 (see swarm --help; a bare -- ends options)";;
+    esac
+  fi
+  n=$((n+1))
+  case "$n" in 1) p1="$1";; 2) p2="$1";; *) p3="${p3:+$p3 }$1";; esac
+  shift
+done
+
+RUN=""
+need_run() {  # resolve and normalise the run dir, or exit 2
+  local r="${f_run:-${SWARM_RUN:-}}"
+  if [ -z "$r" ]; then
+    if [ -d tasks ]; then r="."
+    else fail 2 "no run dir: pass --run <dir>, set SWARM_RUN, or cd into one that has tasks/ (swarm init <slug> makes one)"; fi
+  fi
+  [ -d "$r" ] || fail 2 "run dir not found: $r (swarm init <slug> makes one)"
+  RUN="$(cd -- "$r" && pwd)" || fail 2 "cannot enter run dir: $r"
+}
+
+# ---- task reads -------------------------------------------------------------
+# hdr <task file> <key>: value of the first `key:` line in the header (up to a
+# line that is exactly ---; a CR before the newline is ignored). Split on the
+# FIRST colon, so a check command may contain colons itself.
+hdr() {
+  awk -v k="$2" '
+    { sub(/\r$/, "") }
+    $0 == "---" { exit }
+    { i = index($0, ":")
+      if (i > 0 && substr($0, 1, i - 1) == k) {
+        v = substr($0, i + 1); sub(/^[ \t]+/, "", v); sub(/[ \t]+$/, "", v)
+        print v; exit } }' "$1"
+}
+
+deps_of() { hdr "$RUN/tasks/$1.md" deps | tr ',' ' '; }
+
+task_exists() { valid_name "$1" && [ -f "$RUN/tasks/$1.md" ]; }
+
+claimed_by() {
+  local a=""
+  [ -f "$RUN/claims/$1/agent" ] && IFS= read -r a < "$RUN/claims/$1/agent"
+  printf '%s' "${a:-?}"
+}
+
+# has_claim <id>: the claim file exists (the dir alone may be a claimer that has not won yet).
+has_claim() { [ -f "$RUN/claims/$1/claim" ]; }
+
+# One state word per task: done > parked > claimed > open (missing = no such task).
+state_of() {
+  if ! valid_name "$1" || [ ! -f "$RUN/tasks/$1.md" ]; then echo missing
+  elif [ -e "$RUN/done/$1" ]; then echo "done"
+  elif [ -e "$RUN/parked/$1" ]; then echo parked
+  elif has_claim "$1"; then echo claimed
+  else echo open; fi
+}
+
+# unmet <id>: print the deps that are not done, with their state; return 0 if there are any.
+unmet() {
+  local d s out="" oldifs="$IFS"
+  set -f; IFS=' '
+  for d in $(deps_of "$1"); do
+    s="$(state_of "$d")"
+    [ "$s" = "done" ] || out="${out:+$out, }$d ($s)"
+  done
+  IFS="$oldifs"; set +f
+  [ -n "$out" ] && { printf '%s' "$out"; return 0; }
+  return 1
+}
+
+# dependents <id>: every not-done task that waits on <id>, directly or not.
+dependents() {
+  local seen=" $1 " changed=1 f t d oldifs="$IFS"
+  while [ "$changed" -eq 1 ]; do
+    changed=0
+    for f in "$RUN"/tasks/*.md; do
+      [ -e "$f" ] || continue
+      t="${f##*/}"; t="${t%.md}"
+      valid_name "$t" || continue
+      case "$seen" in *" $t "*) continue;; esac
+      [ -e "$RUN/done/$t" ] && continue
+      set -f; IFS=' '
+      for d in $(deps_of "$t"); do
+        case "$seen" in *" $d "*) seen="$seen$t "; changed=1; break;; esac
+      done
+      IFS="$oldifs"; set +f
+    done
+  done
+  seen="${seen# "$1" }"; seen="${seen% }"
+  printf '%s' "$seen"
+}
+
+# max_waves: the first integer after the colon on a line whose KEY is "Max
+# waves" (markdown wrapping like **Max waves:** or "- Max waves:" is fine).
+# Prose that merely mentions max waves does not match. Empty if there is none.
+max_waves() {
+  [ -f "$RUN/TASK.md" ] || return 0
+  awk '
+    { sub(/\r$/, ""); l = tolower($0) }
+    l ~ /^[ \t>*_#-]*max waves[ \t*_]*:/ {
+      sub(/^[^:]*:/, "")
+      if (match($0, /[0-9]+/)) { print substr($0, RSTART, RLENGTH); exit }
+    }' "$RUN/TASK.md"
+}
+
+# The current wave is the highest numbered file in waves/ (each made by an exclusive create).
+cur_wave() {
+  local d b w=0
+  for d in "$RUN"/waves/*; do
+    [ -f "$d" ] || continue
+    b="${d##*/}"
+    case "$b" in ''|*[!0-9]*) continue;; esac
+    b=$((10#$b))
+    [ "$b" -gt "$w" ] && w="$b"
+  done
+  printf '%s' "$w"
+}
+
+# holding <agent>: print the id of an active (not parked, not done) claim this agent holds; 0 if any.
+holding() {
+  local d id
+  for d in "$RUN"/claims/*; do
+    [ -d "$d" ] || continue
+    id="${d##*/}"
+    [ "$(state_of "$id")" = claimed ] || continue
+    [ "$(claimed_by "$id")" = "$1" ] && { printf '%s' "$id"; return 0; }
+  done
+  return 1
+}
+
+# ---- commands ---------------------------------------------------------------
+cmd_init() {
+  local slug="$p1" dir sub seed
+  valid_name "$slug" && [ -z "$p2" ] || fail 2 "usage: swarm init <slug>  (slug: letters, digits, . _ - only)"
+  dir="${f_run:-$HOME/.ai-context/$slug}"
+  for sub in tasks claims results "done" parked waves agents artifacts; do
+    mkdir -p -- "$dir/$sub" || fail 1 "cannot create $dir/$sub"
+  done
+  dir="$(cd -- "$dir" && pwd)" || fail 1 "cannot enter $dir"
+  if [ ! -e "$dir/TASK.md" ]; then
+    seed="$(mktemp "$dir/.swarm.XXXXXX")" || fail 1 "cannot write in $dir"
+    cat > "$seed" <<EOF
+# $slug
+
+## Goal
+(one sentence: the user-visible outcome)
+
+## Budget
+Max waves: 3
+Max review rounds: 3
+Pool or token cap: (set one, or say none)
+
+## Stop when
+- the budget above is spent
+- a wave produced nothing new
+- every remaining task is parked on, or waiting behind, a question for the user
+- (lead) copy these stop conditions into the /goal condition: its checker reads only the conversation, not this file
+
+## Acceptance
+- (testable criteria, no vague language)
+EOF
+    # Exclusive create: a concurrent init cannot clobber a brief. 1 = someone else won.
+    create_new "$seed" "$dir/TASK.md"; rm -f "$seed"
+    [ -e "$dir/TASK.md" ] || fail 1 "could not create $dir/TASK.md"
+  fi
+  echo "$dir"
+}
+
+cmd_add() {
+  local id="$p1" title="$p2" d oldifs="$IFS" tmp body dest rc
+  valid_name "$id" || fail 2 "usage: swarm add <id> <title> [--deps \"a b\"] [--check CMD]  (id: letters, digits, . _ - only)"
+  [ -n "$p3" ] && title="$title $p3"
+  printf '%s' "$title" | grep -q '[^[:space:]]' || fail 2 "add needs a title"
+  case "$title$f_deps$f_check" in *'
+'*) fail 2 "title, --deps and --check must be one line each";; esac
+  f_deps="$(printf '%s' "$f_deps" | tr ',' ' ')"
+  set -f; IFS=' '
+  for d in $f_deps; do
+    IFS="$oldifs"; set +f
+    valid_name "$d" || fail 2 "bad dep id: $d"
+    [ "$d" != "$id" ] || fail 2 "task $id cannot depend on itself"
+    set -f; IFS=' '
+  done
+  IFS="$oldifs"; set +f
+  [ -t 0 ] && fail 2 "the brief is read from stdin: pipe it in"
+  need_run
+  mkdir -p -- "$RUN/tasks" || fail 1 "cannot create $RUN/tasks"
+  set -f; IFS=' '
+  for d in $f_deps; do
+    IFS="$oldifs"; set +f
+    [ -f "$RUN/tasks/$d.md" ] || fail 1 "dep $d is not a task yet — add it first (deps must already exist, which also rules out cycles)"
+    set -f; IFS=' '
+  done
+  IFS="$oldifs"; set +f
+  body="$(mktemp "$RUN/tasks/.swarm.XXXXXX")" || fail 1 "cannot write in $RUN/tasks"
+  cat > "$body" || { rm -f "$body"; fail 1 "could not read the brief"; }
+  grep -q '[^[:space:]]' "$body" || { rm -f "$body"; fail 2 "the brief (stdin) is empty — a task must stand alone"; }
+  tmp="$(mktemp "$RUN/tasks/.swarm.XXXXXX")" || { rm -f "$body"; fail 1 "cannot write in $RUN/tasks"; }
+  {
+    printf 'id: %s\ntitle: %s\n' "$id" "$title"
+    [ -n "$f_deps" ] && printf 'deps: %s\n' "$f_deps"
+    [ -n "$f_check" ] && printf 'check: %s\n' "$f_check"
+    printf -- '---\n'
+    cat "$body"
+  } > "$tmp" || { rm -f "$body" "$tmp"; fail 1 "could not write the task"; }
+  dest="$RUN/tasks/$id.md"
+  create_new "$tmp" "$dest"; rc=$?
+  rm -f "$body" "$tmp"
+  case "$rc" in
+    0) echo "$dest";;
+    1) fail 1 "task already exists: $id";;
+    *) fail 1 "could not write $dest";;
+  esac
+}
+
+cmd_claim() {
+  local agent="$p1" want="$p2" f id s why u h
+  local ndone=0 nparked=0 nclaimed=0 nblocked=0 total=0 detail=""
+  valid_name "$agent" || fail 2 "usage: swarm claim <agent> [<id>]  (agent: letters, digits, . _ - only)"
+  [ -z "$p3" ] || fail 2 "usage: swarm claim <agent> [<id>]"
+  need_run
+  [ "$(cur_wave)" -ge 1 ] || fail 4 "no wave has started — the lead runs 'swarm wave' before anyone claims"
+  mkdir -p -- "$RUN/claims" || fail 1 "cannot create $RUN/claims"
+  # One lock per agent, held from the "already holding?" check through the claim,
+  # so two concurrent claims by one agent cannot both pass the check. Task ids
+  # cannot start with a dot, so this never collides with a claim dir.
+  excl "$RUN/claims/.agent-$agent" \
+    || fail 1 "another swarm claim by $agent is in progress (if none is, rm $RUN/claims/.agent-$agent)"
+  LOCK_AGENT="$RUN/claims/.agent-$agent"
+  if h="$(holding "$agent")"; then
+    fail 1 "$agent already holds $h — finish it (swarm done) or park it before claiming another"
+  fi
+
+  if [ -n "$want" ]; then
+    valid_name "$want" || fail 2 "bad task id: $want"
+    task_exists "$want" || fail 1 "no such task: $want"
+    s="$(state_of "$want")"
+    case "$s" in
+      done)   fail 3 "$want is already done";;
+      parked) fail 3 "$want is parked (see: swarm asks)";;
+    esac
+    u="$(unmet "$want")" && fail 3 "$want waits on $u"
+    try_claim "$agent" "$want" || fail 3 "$want is already claimed by $(claimed_by "$want")"
+    echo "$RUN/tasks/$want.md"; return 0
+  fi
+
+  for f in "$RUN"/tasks/*.md; do
+    [ -e "$f" ] || continue
+    id="${f##*/}"; id="${id%.md}"
+    valid_name "$id" || continue
+    total=$((total+1))
+    s="$(state_of "$id")"
+    case "$s" in
+      done)   ndone=$((ndone+1)); continue;;
+      parked) nparked=$((nparked+1)); continue;;
+      claimed) nclaimed=$((nclaimed+1)); continue;;
+    esac
+    if u="$(unmet "$id")"; then
+      nblocked=$((nblocked+1)); detail="${detail:+$detail; }$id waits on $u"; continue
+    fi
+    # Losing a race for this one is not "nothing claimable": try the next.
+    if try_claim "$agent" "$id"; then echo "$f"; return 0; fi
+    nclaimed=$((nclaimed+1))
+  done
+  if [ "$total" -eq 0 ]; then why="the backlog is empty (swarm add)"
+  else
+    why="$total tasks: $ndone done, $nclaimed claimed, $nparked parked, $nblocked blocked"
+    [ -n "$detail" ] && why="$why ($detail)"
+  fi
+  fail 3 "nothing claimable — $why"
+}
+
+# try_claim <agent> <id>: the exclusive create of claims/<id>/claim decides; exactly one caller gets 0.
+# (mkdir -p only makes the parent, and is allowed to "succeed" for every caller.)
+try_claim() {
+  local cd="$RUN/claims/$2"
+  mkdir -p -- "$cd" 2>/dev/null
+  excl "$cd/claim" || return 1
+  # A unique token per claim lets `done` tell this claim from a later one by the same agent.
+  if ! printf '%s.%s.%s\n' "$$" "$RANDOM" "$(now)" | put "$cd/token" \
+     || ! printf '%s\n' "$1" | put "$cd/agent"; then rm -rf "$cd"; return 1; fi
+  return 0
+}
+
+cmd_done() {
+  local id="$p1" agent="$p2" check repo own tok
+  valid_name "$id" && valid_name "$agent" && [ -z "$p3" ] || fail 2 "usage: swarm done <id> <agent> [--repo DIR]"
+  need_run
+  task_exists "$id" || fail 1 "no such task: $id"
+  has_claim "$id" || fail 1 "$id is not claimed (swarm claim $agent $id)"
+  own="$(claimed_by "$id")"
+  [ "$own" = "$agent" ] || fail 1 "$id is claimed by $own, not $agent"
+  [ -e "$RUN/done/$id" ] && { echo "swarm: $id is already done"; return 0; }
+  [ -e "$RUN/parked/$id" ] && fail 1 "$id is parked on a question (swarm asks); the lead must answer and release it"
+  [ -f "$RUN/results/$id.md" ] && grep -q '[^[:space:]]' "$RUN/results/$id.md" 2>/dev/null \
+    || fail 5 "results/$id.md is missing or empty — write the result first"
+  # This claim's identity, read before the check: the check can run long, and the
+  # lead may release the task and the same agent may claim it again meanwhile.
+  tok="$(cat "$RUN/claims/$id/token" 2>/dev/null)"
+  check="$(hdr "$RUN/tasks/$id.md" check)"
+  if [ -n "$check" ]; then
+    repo="${f_repo:-.}"
+    [ -d "$repo" ] || fail 2 "--repo is not a directory: $repo"
+    ( cd -- "$repo" && sh -c "$check" ) < /dev/null >&2 \
+      || fail 5 "check failed for $id: $check"
+  fi
+  # Take the completion lock (park and release take the same one), then re-verify
+  # everything the check could have changed. The trap releases it on any exit.
+  excl "$RUN/claims/$id/.completing" \
+    || fail 1 "$id was released or is being completed, parked or released right now — claim it again"
+  LOCK_COMP="$RUN/claims/$id/.completing"
+  if [ -e "$RUN/done/$id" ] || [ -e "$RUN/parked/$id" ] \
+     || [ "$(claimed_by "$id")" != "$agent" ] || [ "$(cat "$RUN/claims/$id/token" 2>/dev/null)" != "$tok" ]; then
+    fail 1 "$id changed hands while its check ran — it is no longer yours to complete"
+  fi
+  [ -f "$RUN/results/$id.md" ] && grep -q '[^[:space:]]' "$RUN/results/$id.md" 2>/dev/null \
+    || fail 5 "results/$id.md is missing or empty after the check — write the result first"
+  mkdir -p -- "$RUN/done" || fail 1 "cannot create $RUN/done"
+  printf 'agent: %s\nat: %s\n' "$agent" "$(now)" | put "$RUN/done/$id" || fail 1 "could not write done/$id"
+  echo "swarm: $id done"
+}
+
+cmd_park() {
+  local id="$p1" agent="$p2" q="$p3"
+  valid_name "$id" && valid_name "$agent" || fail 2 "usage: swarm park <id> <agent> <question>"
+  q="$(printf '%s' "$q" | tr '\n\r\t' '   ')"
+  printf '%s' "$q" | grep -q '[^[:space:]]' || fail 2 "usage: swarm park <id> <agent> <question>  (the question cannot be blank)"
+  need_run
+  task_exists "$id" || fail 1 "no such task: $id"
+  has_claim "$id" || fail 1 "$id is not claimed (swarm claim $agent $id)"
+  # The completion lock: a park cannot interleave with `swarm done` or `swarm release`.
+  excl "$RUN/claims/$id/.completing" \
+    || fail 1 "$id is being completed or released right now — try again"
+  LOCK_COMP="$RUN/claims/$id/.completing"
+  [ -e "$RUN/done/$id" ] && fail 1 "$id is already done"
+  [ -e "$RUN/parked/$id" ] && fail 1 "$id is already parked"
+  [ "$(claimed_by "$id")" = "$agent" ] || fail 1 "$id is claimed by $(claimed_by "$id"), not $agent"
+  mkdir -p -- "$RUN/parked" || fail 1 "cannot create $RUN/parked"
+  printf 'agent: %s\nat: %s\n---\n%s\n' "$agent" "$(now)" "$q" | put "$RUN/parked/$id" || fail 1 "could not write parked/$id"
+  echo "swarm: $id parked"
+}
+
+cmd_asks() {
+  local f id any="" dep
+  [ -z "$p1" ] || fail 2 "usage: swarm asks"
+  need_run
+  for f in "$RUN"/parked/*; do
+    [ -f "$f" ] || continue
+    id="${f##*/}"
+    task_exists "$id" || continue
+    [ -e "$RUN/done/$id" ] && continue
+    any=1
+    printf '[%s] (%s) %s\n' "$id" "$(hdr "$f" agent)" "$(sed '1,/^---/d' "$f" | tr -d '\r')"
+    dep="$(dependents "$id")"
+    [ -n "$dep" ] && printf '    blocks: %s\n' "$dep"
+  done
+  [ -n "$any" ] || echo "swarm $(basename "$RUN"): no parked asks"
+}
+
+cmd_release() {
+  local id="$p1" stamp r held=""
+  valid_name "$id" && [ -z "$p2" ] || fail 2 "usage: swarm release <id>"
+  need_run
+  task_exists "$id" || fail 1 "no such task: $id"
+  [ -e "$RUN/done/$id" ] && fail 1 "$id is already done"
+  if has_claim "$id"; then
+    # The completion lock is shared with `swarm done` and `swarm park`: holding it
+    # means no worker is mid-completion, and the claim dir is only removed while
+    # it is held. (A worker killed inside that window leaves it held:
+    # rm claims/<id>/.completing.)
+    excl "$RUN/claims/$id/.completing" \
+      || fail 1 "$id is being completed right now (claims/$id/.completing is held); try again"
+    LOCK_COMP="$RUN/claims/$id/.completing"; held=1
+    [ -e "$RUN/done/$id" ] && fail 1 "$id is already done"
+  fi
+  if [ -n "$held" ] || [ -e "$RUN/parked/$id" ]; then
+    # A stale result must never satisfy the next claimer's `swarm done`.
+    r="$RUN/results/$id.md"
+    if [ -e "$r" ]; then
+      stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+      [ -e "$r.released-$stamp" ] && stamp="$stamp-$$"
+      mv -f "$r" "$r.released-$stamp" || fail 1 "could not move results/$id.md aside"
+    fi
+    if [ -n "$held" ]; then rm -rf "$RUN/claims/$id"; LOCK_COMP=""; fi
+    rm -f "$RUN/parked/$id"
+    echo "swarm: $id released (open again)"
+  else
+    echo "swarm: $id was not claimed"
+  fi
+}
+
+cmd_wave() {
+  local max w n
+  [ -z "$p1" ] || fail 2 "usage: swarm wave"
+  need_run
+  max="$(max_waves)"
+  [ -n "$max" ] || fail 2 "no 'Max waves: N' line in $RUN/TASK.md — set the budget before starting waves"
+  mkdir -p -- "$RUN/waves" || fail 1 "cannot create $RUN/waves"
+  # Each wave is a file created exclusively: of two concurrent callers only one gets
+  # wave n, and the loser re-reads the count and hits the cap. Being refused at
+  # the cap is what leaves waves/.spent, the marker `status` needs for "budget spent".
+  while :; do
+    w="$(cur_wave)"
+    if [ "$w" -ge "$max" ]; then
+      : > "$RUN/waves/.spent" 2>/dev/null
+      fail 4 "wave budget spent: wave $w of $max already started — stop and report"
+    fi
+    n=$((w+1))
+    if excl "$RUN/waves/$n"; then
+      rm -f "$RUN/waves/.spent"
+      echo "swarm $(basename "$RUN"): wave $n/$max"; return 0
+    fi
+    [ -e "$RUN/waves/$n" ] || fail 1 "cannot create $RUN/waves/$n"
+  done
+}
+
+cmd_status() {
+  local f id s total=0 d=0 c=0 p=0 o=0 r=0 g=0 max w verdict gated="" pid x
+  [ -z "$p1" ] || fail 2 "usage: swarm status"
+  need_run
+  # gated: open tasks that wait, directly or not, on a parked task.
+  for f in "$RUN"/parked/*; do
+    [ -f "$f" ] || continue
+    pid="${f##*/}"; task_exists "$pid" || continue
+    [ -e "$RUN/done/$pid" ] && continue
+    for x in $(dependents "$pid"); do
+      case " $gated " in *" $x "*) ;; *) gated="$gated $x";; esac
+    done
+  done
+  for f in "$RUN"/tasks/*.md; do
+    [ -e "$f" ] || continue
+    id="${f##*/}"; id="${id%.md}"
+    valid_name "$id" || continue
+    total=$((total+1))
+    case "$(state_of "$id")" in
+      done)    d=$((d+1));;
+      parked)  p=$((p+1));;
+      claimed) c=$((c+1));;
+      *)       o=$((o+1))
+               if ! unmet "$id" >/dev/null; then r=$((r+1))
+               else case " $gated " in *" $id "*) g=$((g+1));; esac
+               fi;;
+    esac
+  done
+  max="$(max_waves)"; w="$(cur_wave)"
+  if   [ "$total" -eq 0 ]; then verdict="empty"
+  elif [ "$d" -eq "$total" ]; then verdict="done"
+  elif [ -n "$max" ] && [ "$w" -ge "$max" ] && [ -e "$RUN/waves/.spent" ] && [ "$c" -eq 0 ] && [ "$r" -gt 0 ]; then verdict="budget spent"
+  elif [ "$c" -eq 0 ] && [ "$r" -eq 0 ] && [ "$p" -gt 0 ]; then verdict="waiting on user"
+  elif [ "$c" -eq 0 ] && [ "$r" -eq 0 ]; then verdict="stuck"
+  elif [ -z "$max" ]; then verdict="no budget"
+  else verdict="running"; fi
+  printf 'swarm %s: %s tasks · %s done · %s claimed · %s parked · %s open (%s runnable, %s gated) · wave %s/%s → %s\n' \
+    "$(basename "$RUN")" "$total" "$d" "$c" "$p" "$o" "$r" "$g" "$w" "${max:--}" "$verdict"
+}
+
+# ---- provenance ---------------------------------------------------------------
+PV_REPO="."
+pv_git() { git --literal-pathspecs -C "$PV_REPO" "$@"; }
+
+# pv_dirty <tree dir> <file>: succeeds if that file has uncommitted or untracked changes there.
+pv_dirty() {
+  local out
+  out="$(git --literal-pathspecs -C "$1" status --porcelain -- "$2" 2>/dev/null)" || return 1
+  [ -n "$out" ]
+}
+
+cmd_provenance() {
+  local branch="$p1" ver gmaj gmin sideh base top fullref tmp tmpe tmpl rc tok first i f ff
+  local side wl h a line tab nfile nfiles=0 seen=" " ncommits=0 humans=0 hum_file="" hum_what="" wt wtl cur wtdirty
+  local -a files wts
+  [ -n "$branch" ] && [ -z "$p2" ] || fail 2 "usage: swarm provenance <branch> [--repo DIR]"
+  case "$branch" in -*) fail 2 "bad branch name: $branch";; esac
+  command -v git >/dev/null 2>&1 || fail 2 "git is not installed"
+  PV_REPO="${f_repo:-.}"
+  [ -d "$PV_REPO" ] || fail 2 "--repo is not a directory: $PV_REPO"
+  ver="$(git --version 2>/dev/null | sed -n 's/^git version \([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2/p')"
+  gmaj="${ver%% *}"; gmin="${ver##* }"
+  if [ -z "$ver" ] || [ "$gmaj" -lt 2 ] || { [ "$gmaj" -eq 2 ] && [ "$gmin" -lt 38 ]; }; then
+    fail 2 "provenance needs git >= 2.38 (merge-tree --write-tree); this is: $(git --version 2>&1)"
+  fi
+  top="$(pv_git rev-parse --show-toplevel 2>/dev/null)" || fail 2 "not a git work tree: $PV_REPO"
+  # Must run before a merge starts: once MERGE_HEAD exists the answer is moot.
+  if pv_git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+    fail 2 "a merge is in progress in $top — finish or 'git merge --abort' it; provenance runs BEFORE merging"
+  fi
+  sideh="$(pv_git rev-parse -q --verify "$branch^{commit}" 2>/dev/null)" || fail 2 "no such branch or commit: $branch"
+  fullref="$(pv_git rev-parse -q --symbolic-full-name "$branch" 2>/dev/null)"
+  base="$(pv_git merge-base HEAD "$sideh" 2>/dev/null)" || fail 2 "no merge base between HEAD and $branch"
+
+  tmp="$(mktemp "${TMPDIR:-/tmp}/swarm-prov.XXXXXX")" || fail 2 "cannot create a temp file"
+  tmpe="$(mktemp "${TMPDIR:-/tmp}/swarm-prov.XXXXXX")" || { rm -f "$tmp"; fail 2 "cannot create a temp file"; }
+  tmpl="$(mktemp "${TMPDIR:-/tmp}/swarm-prov.XXXXXX")" || { rm -f "$tmp" "$tmpe"; fail 2 "cannot create a temp file"; }
+  # shellcheck disable=SC2064  # expand the paths now, on purpose
+  trap "rm -f '$tmp' '$tmpe' '$tmpl'; release_locks" EXIT
+  pv_git merge-tree --write-tree --name-only -z HEAD "$sideh" > "$tmp" 2> "$tmpe"; rc=$?
+  if [ "$rc" -eq 0 ]; then echo "provenance: no conflict"; return 0; fi
+  [ "$rc" -eq 1 ] || fail 2 "git merge-tree failed ($rc): $(head -c 300 "$tmpe")"
+  # -z output: <tree>NUL<conflicted file>NUL...NUL NUL<messages>. The empty entry ends the file list.
+  first=1; files=()
+  while IFS= read -r -d '' tok; do
+    if [ "$first" -eq 1 ]; then first=0; continue; fi
+    [ -n "$tok" ] || break
+    ff=""; i=0
+    while [ "$i" -lt "$nfiles" ]; do [ "${files[$i]}" = "$tok" ] && ff=1; i=$((i+1)); done
+    [ -n "$ff" ] || { files[nfiles]="$tok"; nfiles=$((nfiles+1)); }
+  done < "$tmp"
+  [ "$nfiles" -gt 0 ] || fail 2 "git reported a conflict but listed no files — resolve by hand, not by agents"
+
+  # Worktrees that have <branch> checked out may hold uncommitted agent-or-human edits.
+  wts=(); wtl=0
+  if [ -n "$fullref" ]; then
+    wt=""
+    while IFS= read -r line; do
+      case "$line" in
+        "worktree "*) wt="${line#worktree }";;
+        "branch $fullref") if [ -n "$wt" ] && [ "$wt" != "$top" ]; then wts[wtl]="$wt"; wtl=$((wtl+1)); fi;;
+      esac
+    done < <(pv_git worktree list --porcelain 2>/dev/null)
+  fi
+
+  tab="$(printf '\t')"
+  i=0
+  while [ "$i" -lt "$nfiles" ]; do
+    f="${files[$i]}"; i=$((i+1))
+    nfile=0; cur=""
+    for side in HEAD "$sideh"; do
+      # --full-history: without it a merge that matches one parent (a human's "keep ours"
+      # resolution) is simplified away and its author never appears.
+      pv_git log --full-history --format="%H%x09%(trailers:key=Agent,valueonly,separator=%x2C)" \
+        "$base..$side" -- "$f" > "$tmpl" 2>/dev/null || fail 2 "git log failed for $f"
+      while IFS= read -r line; do
+        case "$line" in [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*"$tab"*) ;; *) continue;; esac
+        h="${line%%"$tab"*}"; a="${line#*"$tab"}"
+        a="$(printf '%s' "$a" | tr -d '[:space:],')"
+        nfile=$((nfile+1))
+        case "$seen" in *" $h "*) ;; *) seen="$seen$h "; ncommits=$((ncommits+1));; esac
+        [ -n "$a" ] || [ -n "$cur" ] || cur="$(printf '%.7s' "$h")"
+      done < "$tmpl"
+    done
+    if [ -z "$cur" ]; then
+      # No unmarked commit; check for uncommitted edits in the integration tree and the side's worktree.
+      wtdirty=""
+      if pv_dirty "$top" "$f"; then wtdirty=1; fi
+      wl=0
+      while [ "$wl" -lt "$wtl" ]; do
+        pv_dirty "${wts[$wl]}" "$f" && wtdirty=1
+        wl=$((wl+1))
+      done
+      [ -n "$wtdirty" ] && cur="uncommitted"
+    fi
+    if [ -n "$cur" ]; then
+      humans=$((humans+1))
+      echo "$f: human work ($cur)"
+      [ -n "$hum_file" ] || { hum_file="$f"; hum_what="$cur"; }
+    else
+      echo "$f: agents only ($nfile commits)"
+    fi
+  done
+  if [ "$humans" -gt 0 ]; then
+    echo "provenance: human work in $hum_file ($hum_what)"
+    return 1
+  fi
+  echo "provenance: agents only ($nfiles files, $ncommits commits)"
+}
+
+case "$cmd" in
+  init)    cmd_init;;
+  add)     cmd_add;;
+  claim)   cmd_claim;;
+  done)    cmd_done;;
+  park)    cmd_park;;
+  asks)    cmd_asks;;
+  release) cmd_release;;
+  wave)    cmd_wave;;
+  status)  cmd_status;;
+  provenance) cmd_provenance; exit $?;;
+esac

@@ -41,8 +41,8 @@ Steps:
    while true; do
      git diff --quiet && git diff --cached --quiet || { sleep "$INT"; continue; }
      for b in $(git for-each-ref --format='%(refname:short)' 'refs/heads/ai/*'); do
-       git merge-base --is-ancestor "$b" HEAD 2>/dev/null && continue
-       if git merge --no-edit "$b" >/dev/null 2>&1; then echo "merged $b"
+       git merge-base --is-ancestor "$b" HEAD 2>/dev/null && { rm -f ".converge-conflict-${b//\//-}"; continue; }
+       if git merge --no-edit -m "Merge $b" -m "Agent: converge" "$b" >/dev/null 2>&1; then echo "merged $b"
        else echo "CONFLICT $b"; git merge --abort 2>/dev/null || true
             : > ".converge-conflict-${b//\//-}"; fi
      done; sleep "$INT"
@@ -53,8 +53,10 @@ Steps:
    - `./converge.sh` to fold each `ai/*` branch in as it advances (it auto-discovers them).
    Offer to start the converge daemon in the background; leave the dev server to me.
 5. **Remind me of the rules that keep it live:** scope each agent to a disjoint
-   area, commit WIP often (liveness = commit cadence), and that conflicts are
-   flagged via `.converge-conflict-*` markers rather than auto-resolved.
+   area, commit WIP often (liveness = commit cadence) with an `Agent: <name>`
+   trailer, and that the loop only flags conflicts with `.converge-conflict-*`
+   markers. An agent may then resolve one under the resident "Resolve a conflict
+   between agents" rule; one that touches my work comes to me.
 6. **Tear a tree down as soon as its branch is proven merged** — don't wait to
    be asked. Proof is `git merge-base --is-ancestor ai/<agent> <default>` or the
    forge reporting the PR merged (a squash merge fails the ancestor check and is

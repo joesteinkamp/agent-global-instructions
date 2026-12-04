@@ -2249,6 +2249,580 @@ else
   echo "  (skipped — jq not installed)"
 fi
 
+# ---- swarm backlog shim: init/add/claim/done/park/wave/status -----------------
+echo ""
+echo "== swarm backlog shim =="
+SW="$DIR/swarm"
+# Normalize: macOS's $TMPDIR ends in "/", so a raw mktemp path holds "//" that
+# swarm (which prints a cd'd pwd) won't reproduce.
+SWT="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/aigi_swarm.XXXXXX")" && pwd)"
+SWH="$SWT/home"; mkdir -p "$SWH"
+swm() { HOME="$SWH" bash "$SW" "$@"; }
+SWR="$(swm init demo 2>/dev/null)"
+[ "$SWR" = "$SWH/.ai-context/demo" ] && [ -d "$SWR/tasks" ] \
+  && ok "swarm init creates the run dir under ~/.ai-context and prints the path" \
+  || bad "swarm init creates the run dir under ~/.ai-context and prints the path (got: $SWR)"
+{ grep -q '^## Budget' "$SWR/TASK.md" && grep -q '^Max waves: [0-9]' "$SWR/TASK.md" && grep -q '^## Stop when' "$SWR/TASK.md"; } \
+  && ok "swarm init seeds TASK.md with Budget (Max waves) and Stop when" \
+  || bad "swarm init seeds TASK.md with Budget (Max waves) and Stop when"
+printf 'MY BRIEF\n' > "$SWR/TASK.md"; swm init demo >/dev/null 2>&1
+[ "$(cat "$SWR/TASK.md")" = "MY BRIEF" ] \
+  && ok "swarm init never overwrites an existing TASK.md" \
+  || bad "swarm init never overwrites an existing TASK.md"
+swm init '../evil' >/dev/null 2>&1; [ $? -eq 2 ] \
+  && ok "swarm init rejects a slug that is not a plain name (2)" \
+  || bad "swarm init rejects a slug that is not a plain name (2)"
+rm -f "$SWR/TASK.md"; swm init demo >/dev/null 2>&1
+export SWARM_RUN="$SWR"
+# happy path
+printf 'write a\n' | swm add t1 "Build a" >/dev/null 2>&1; rc1=$?
+printf 'write b\n' | swm add t2 "Build b" --deps "t1" --check 'test -s results/t2.md && echo ok:colon' >/dev/null 2>&1; rc2=$?
+{ [ $rc1 -eq 0 ] && [ $rc2 -eq 0 ] && grep -q '^deps: t1$' "$SWR/tasks/t2.md" && grep -q '^check: test -s results/t2.md && echo ok:colon$' "$SWR/tasks/t2.md" \
+  && [ "$(sed -n '/^---$/,$p' "$SWR/tasks/t2.md" | sed 1d)" = "write b" ]; } \
+  && ok "swarm add writes header lines, ---, then the stdin body" \
+  || bad "swarm add writes header lines, ---, then the stdin body"
+printf 'again\n' | swm add t1 "Build a" >/dev/null 2>&1; [ $? -eq 1 ] \
+  && ok "swarm add exits 1 when the task exists" || bad "swarm add exits 1 when the task exists"
+[ "$(sed -n '/^---$/,$p' "$SWR/tasks/t1.md" | sed 1d)" = "write a" ] \
+  && ok "swarm add never overwrites the existing task" || bad "swarm add never overwrites the existing task"
+# add refusals: empty brief, a dep that is not a task, option typos
+swm add e1 "Empty" </dev/null >/dev/null 2>&1; rc=$?
+printf '  \n\n' | swm add e2 "Blank" >/dev/null 2>&1; rc_b=$?
+{ [ $rc -eq 2 ] && [ $rc_b -eq 2 ] && [ ! -e "$SWR/tasks/e1.md" ] && [ ! -e "$SWR/tasks/e2.md" ]; } \
+  && ok "swarm add refuses an empty or blank brief (2) and writes nothing" \
+  || bad "swarm add refuses an empty or blank brief (2) and writes nothing (rc=$rc/$rc_b)"
+printf 'x\n' | swm add d1 "Needs ghost" --deps "ghost" >/dev/null 2>&1; rc=$?
+{ [ $rc -eq 1 ] && [ ! -e "$SWR/tasks/d1.md" ]; } \
+  && ok "swarm add refuses a dep that is not already a task (1), so cycles cannot be written" \
+  || bad "swarm add refuses a dep that is not already a task (1) (rc=$rc)"
+printf 'x\n' | swm add d2 "Typo" -d t1 >/dev/null 2>&1; rc=$?
+{ [ $rc -eq 2 ] && [ ! -e "$SWR/tasks/d2.md" ]; } \
+  && ok "swarm rejects an unknown single-dash option instead of folding it into the title (2)" \
+  || bad "swarm rejects an unknown single-dash option instead of folding it into the title (2) (rc=$rc)"
+# no wave yet: nobody claims
+swm claim w1 >/dev/null 2>&1; rc=$?
+out="$(swm claim w1 2>&1)"
+{ [ $rc -eq 4 ] && printf '%s' "$out" | grep -q 'swarm wave'; } \
+  && ok "swarm claim before any wave exits 4 and says to run swarm wave" \
+  || bad "swarm claim before any wave exits 4 and says to run swarm wave (rc=$rc: $out)"
+swm wave >/dev/null 2>&1
+# claim respects deps
+out="$(swm claim w2 t2 2>&1)"; rc=$?
+{ [ $rc -eq 3 ] && printf '%s' "$out" | grep -q 't2 waits on t1 (open)'; } \
+  && ok "swarm claim of a task with unmet deps exits 3 and names the dep" \
+  || bad "swarm claim of a task with unmet deps exits 3 and names the dep (rc=$rc: $out)"
+out="$(swm claim w1 2>/dev/null)"; rc=$?
+{ [ $rc -eq 0 ] && [ "$out" = "$SWR/tasks/t1.md" ] && [ "$(cat "$SWR/claims/t1/agent")" = w1 ]; } \
+  && ok "swarm claim picks the first open task, prints its path, records the agent" \
+  || bad "swarm claim picks the first open task, prints its path, records the agent (rc=$rc: $out)"
+out="$(swm claim w1 2>&1)"; rc=$?
+{ [ $rc -eq 1 ] && printf '%s' "$out" | grep -q 'already holds t1'; } \
+  && ok "swarm claim: one active claim per agent (a second claim exits 1)" \
+  || bad "swarm claim: one active claim per agent (rc=$rc: $out)"
+out="$(swm claim w2 2>&1)"; rc=$?
+{ [ $rc -eq 3 ] && printf '%s' "$out" | grep -q 'nothing claimable' && printf '%s' "$out" | grep -q 't2 waits on t1 (claimed)'; } \
+  && ok "swarm claim exits 3 with the reason when nothing is claimable" \
+  || bad "swarm claim exits 3 with the reason when nothing is claimable (rc=$rc: $out)"
+# done refuses: not your claim, no result, failing check
+swm "done" t1 w2 >/dev/null 2>&1; [ $? -eq 1 ] \
+  && ok "swarm done refuses another agent's claim (1)" || bad "swarm done refuses another agent's claim (1)"
+swm "done" t1 w1 >/dev/null 2>&1; [ $? -eq 5 ] \
+  && ok "swarm done refuses a missing result (5)" || bad "swarm done refuses a missing result (5)"
+: > "$SWR/results/t1.md"; printf '  \n' >> "$SWR/results/t1.md"
+swm "done" t1 w1 >/dev/null 2>&1; [ $? -eq 5 ] \
+  && ok "swarm done refuses an empty (blank) result (5)" || bad "swarm done refuses an empty (blank) result (5)"
+printf 'a is built\n' > "$SWR/results/t1.md"
+swm "done" t1 w1 >/dev/null 2>&1; rc=$?
+{ [ $rc -eq 0 ] && [ -f "$SWR/done/t1" ]; } \
+  && ok "swarm done writes done/<id> once the result exists" \
+  || bad "swarm done writes done/<id> once the result exists (rc=$rc)"
+out="$(swm claim w2 2>/dev/null)"
+[ "$out" = "$SWR/tasks/t2.md" ] \
+  && ok "swarm claim releases a dependent once its dep is done" \
+  || bad "swarm claim releases a dependent once its dep is done (got: $out)"
+printf 'b is built\n' > "$SWR/results/t2.md"
+( cd "$SWT" && swm "done" t2 w2 >/dev/null 2>&1 ); [ $? -eq 5 ] \
+  && ok "swarm done runs the check from the cwd and refuses when it fails (5)" \
+  || bad "swarm done runs the check from the cwd and refuses when it fails (5)"
+{ [ ! -e "$SWR/done/t2" ] && [ ! -e "$SWR/claims/t2/.completing" ]; } \
+  && ok "swarm done leaves no done marker or lock when the check fails" \
+  || bad "swarm done leaves no done marker or lock when the check fails"
+mkdir -p "$SWT/repo/results"; printf 'x\n' > "$SWT/repo/results/t2.md"
+swm "done" t2 w2 --repo "$SWT/repo" >/dev/null 2>&1; rc=$?
+{ [ $rc -eq 0 ] && [ -f "$SWR/done/t2" ]; } \
+  && ok "swarm done --repo runs the check there, and a passing check completes" \
+  || bad "swarm done --repo runs the check there, and a passing check completes (rc=$rc)"
+# concurrent claimers: exactly one wins, every time
+SWC_BAD=""
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  SWC="$SWT/race$i"; HOME="$SWH" bash "$SW" init "race$i" --run "$SWC" >/dev/null 2>&1
+  printf 'x\n' | HOME="$SWH" bash "$SW" add only "Only task" --run "$SWC" >/dev/null 2>&1
+  HOME="$SWH" bash "$SW" wave --run "$SWC" >/dev/null 2>&1
+  for w in 1 2 3 4 5; do
+    ( HOME="$SWH" bash "$SW" claim "w$w" only --run "$SWC" >/dev/null 2>&1; echo $? > "$SWC/rc.$w" ) &
+  done
+  wait
+  wins="$(cat "$SWC"/rc.* | grep -c '^0$')"; threes="$(cat "$SWC"/rc.* | grep -c '^3$')"
+  winner="$(cat "$SWC/claims/only/agent" 2>/dev/null)"
+  { [ "$wins" = 1 ] && [ "$threes" = 4 ] && [ -n "$winner" ]; } || SWC_BAD="$SWC_BAD $i(wins=$wins,losers=$threes)"
+done
+[ -z "$SWC_BAD" ] && ok "swarm claim: five concurrent claimers on one task, exactly one wins (20 rounds)" \
+                  || bad "swarm claim: five concurrent claimers on one task, exactly one wins:$SWC_BAD"
+# racing auto-pickers over several tasks: every task claimed exactly once
+SWA="$SWT/autorace"; HOME="$SWH" bash "$SW" init autorace --run "$SWA" >/dev/null 2>&1
+for t in t1 t2 t3 t4; do printf 'x\n' | HOME="$SWH" bash "$SW" add "$t" "Task $t" --run "$SWA" >/dev/null 2>&1; done
+HOME="$SWH" bash "$SW" wave --run "$SWA" >/dev/null 2>&1
+for w in 1 2 3 4 5 6; do
+  ( HOME="$SWH" bash "$SW" claim "w$w" --run "$SWA" > "$SWA/got.$w" 2>/dev/null; echo $? > "$SWA/rc.$w" ) &
+done
+wait
+{ [ "$(cat "$SWA"/rc.* | grep -c '^0$')" = 4 ] && [ "$(cat "$SWA"/got.* | grep -c .)" = 4 ] \
+  && [ "$(cat "$SWA"/got.* | sort -u | grep -c .)" = 4 ]; } \
+  && ok "swarm claim: six auto-pickers on four tasks claim each task exactly once" \
+  || bad "swarm claim: six auto-pickers on four tasks claim each task exactly once"
+# concurrent waves: the budget holds
+SWW_BAD=""
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+  SWV="$SWT/wrace$i"; HOME="$SWH" bash "$SW" init "wrace$i" --run "$SWV" >/dev/null 2>&1
+  printf 'Max waves: 2\n' > "$SWV/TASK.md"
+  for w in 1 2 3 4 5; do
+    ( HOME="$SWH" bash "$SW" wave --run "$SWV" >/dev/null 2>&1; echo $? > "$SWV/rc.$w" ) &
+  done
+  wait
+  wins="$(cat "$SWV"/rc.* | grep -c '^0$')"; fours="$(cat "$SWV"/rc.* | grep -c '^4$')"
+  dirs="$(find "$SWV/waves" -mindepth 1 -maxdepth 1 -type f ! -name '.*' | grep -c .)"
+  { [ "$wins" = 2 ] && [ "$fours" = 3 ] && [ "$dirs" = 2 ]; } || SWW_BAD="$SWW_BAD $i(wins=$wins,over=$fours,dirs=$dirs)"
+done
+[ -z "$SWW_BAD" ] && ok "swarm wave: five concurrent callers on a 2-wave budget, exactly two start (15 rounds)" \
+                  || bad "swarm wave: five concurrent callers on a 2-wave budget, exactly two start:$SWW_BAD"
+# the same races with an external mkdir that LIES (always exits 0, even if the dir exists), as
+# uutils coreutils' can under races: no lock or claim may depend on mkdir's exit status
+FAKEBIN="$SWT/fakebin"; mkdir -p "$FAKEBIN"
+cat > "$FAKEBIN/mkdir" <<'FAKEEOF'
+#!/bin/sh
+for a in "$@"; do case "$a" in -*) ;; *) [ -d "$a" ] || /bin/mkdir -p "$a" 2>/dev/null;; esac; done
+exit 0
+FAKEEOF
+chmod +x "$FAKEBIN/mkdir"
+lie() { PATH="$FAKEBIN:$PATH" HOME="$SWH" bash "$SW" "$@"; }
+LIE_BAD=""
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+  # five claimers on one task
+  D="$SWT/lie-c$i"; lie init "lie-c$i" --run "$D" >/dev/null 2>&1
+  printf 'x\n' | lie add only "Only" --run "$D" >/dev/null 2>&1; lie wave --run "$D" >/dev/null 2>&1
+  for w in 1 2 3 4 5; do ( lie claim "w$w" only --run "$D" >/dev/null 2>&1; echo $? > "$D/rc.$w" ) & done
+  wait
+  wins="$(cat "$D"/rc.* | grep -c '^0$')"; lose="$(cat "$D"/rc.* | grep -c '^3$')"
+  { [ "$wins" = 1 ] && [ "$lose" = 4 ]; } || LIE_BAD="$LIE_BAD claim$i(wins=$wins,lose=$lose)"
+  # six auto-pickers, four tasks
+  D="$SWT/lie-a$i"; lie init "lie-a$i" --run "$D" >/dev/null 2>&1
+  for t in t1 t2 t3 t4; do printf 'x\n' | lie add "$t" "T $t" --run "$D" >/dev/null 2>&1; done
+  lie wave --run "$D" >/dev/null 2>&1
+  for w in 1 2 3 4 5 6; do ( lie claim "w$w" --run "$D" > "$D/got.$w" 2>/dev/null; echo $? > "$D/rc.$w" ) & done
+  wait
+  { [ "$(cat "$D"/rc.* | grep -c '^0$')" = 4 ] && [ "$(cat "$D"/got.* | sort -u | grep -c .)" = 4 ]; } || LIE_BAD="$LIE_BAD auto$i"
+  # five waves on a 2-wave budget
+  D="$SWT/lie-w$i"; lie init "lie-w$i" --run "$D" >/dev/null 2>&1; printf 'Max waves: 2\n' > "$D/TASK.md"
+  for w in 1 2 3 4 5; do ( lie wave --run "$D" >/dev/null 2>&1; echo $? > "$D/rc.$w" ) & done
+  wait
+  wins="$(cat "$D"/rc.* | grep -c '^0$')"; over="$(cat "$D"/rc.* | grep -c '^4$')"
+  { [ "$wins" = 2 ] && [ "$over" = 3 ]; } || LIE_BAD="$LIE_BAD wave$i(wins=$wins,over=$over)"
+  # three claims by one agent
+  D="$SWT/lie-s$i"; lie init "lie-s$i" --run "$D" >/dev/null 2>&1
+  for t in t1 t2 t3; do printf 'x\n' | lie add "$t" "T $t" --run "$D" >/dev/null 2>&1; done
+  lie wave --run "$D" >/dev/null 2>&1
+  for w in 1 2 3; do ( lie claim w1 --run "$D" >/dev/null 2>&1; echo $? > "$D/rc.$w" ) & done
+  wait
+  [ "$(cat "$D"/claims/*/agent 2>/dev/null | grep -c '^w1$')" = 1 ] || LIE_BAD="$LIE_BAD same$i"
+done
+[ -z "$LIE_BAD" ] && ok "swarm: claim, auto-pick, wave and same-agent races hold with an mkdir that always exits 0 (12 rounds each)" \
+                  || bad "swarm: races with a lying mkdir:$LIE_BAD"
+# the completion lock is an exclusive file too: with a lying mkdir, release still refuses while it is held
+D="$SWT/lie-l"; lie init lie-l --run "$D" >/dev/null 2>&1; printf 'x\n' | lie add r1 "R" --run "$D" >/dev/null 2>&1
+lie wave --run "$D" >/dev/null 2>&1; lie claim w1 r1 --run "$D" >/dev/null 2>&1; : > "$D/claims/r1/.completing"
+lie release r1 --run "$D" >/dev/null 2>&1; rc=$?
+{ [ $rc -eq 1 ] && [ -f "$D/claims/r1/claim" ]; } \
+  && ok "swarm release refuses while the completion lock file exists, even with a lying mkdir (1)" \
+  || bad "swarm release refuses while the completion lock file exists, even with a lying mkdir (rc=$rc)"
+# park + asks + dependents
+SWP="$SWT/park"; HOME="$SWH" bash "$SW" init park --run "$SWP" >/dev/null 2>&1
+export SWARM_RUN="$SWP"
+printf 'x\n' | swm add p1 "Needs a call" >/dev/null 2>&1
+printf 'x\n' | swm add p2 "After p1" --deps p1 >/dev/null 2>&1
+printf 'x\n' | swm add p3 "After p2" --deps p2 >/dev/null 2>&1
+printf 'x\n' | swm add p4 "Independent" >/dev/null 2>&1
+swm wave >/dev/null 2>&1
+swm claim wp p1 >/dev/null 2>&1
+swm park p1 other "nope" >/dev/null 2>&1; [ $? -eq 1 ] \
+  && ok "swarm park refuses an agent that does not hold the claim (1)" || bad "swarm park refuses an agent that does not hold the claim (1)"
+swm park p1 wp "   " >/dev/null 2>&1; [ $? -eq 2 ] \
+  && ok "swarm park refuses a blank question (2)" || bad "swarm park refuses a blank question (2)"
+# --run after the question must be an option, not part of the question (SWARM_RUN points elsewhere as a decoy)
+SWARM_RUN="$SWT/no-such-run" swm park p1 wp "Which database: pg or sqlite?" --run "$SWP" >/dev/null 2>&1; rc=$?
+out="$(swm asks 2>&1)"
+{ [ $rc -eq 0 ] && printf '%s' "$out" | grep -q '^\[p1\] (wp) Which database: pg or sqlite?$' && printf '%s' "$out" | grep -q 'blocks: p2 p3'; } \
+  && ok "swarm park parses --run after the question; asks lists the question and the tasks it blocks" \
+  || bad "swarm park parses --run after the question; asks lists the question and the tasks it blocks (rc=$rc: $out)"
+out="$(swm claim wq p2 2>&1)"; rc=$?
+{ [ $rc -eq 3 ] && printf '%s' "$out" | grep -q 'p1 (parked)'; } \
+  && ok "swarm claim of a dependent of a parked task exits 3, naming the park" \
+  || bad "swarm claim of a dependent of a parked task exits 3, naming the park (rc=$rc: $out)"
+out="$(swm claim wq 2>/dev/null)"
+[ "$out" = "$SWP/tasks/p4.md" ] \
+  && ok "swarm park stops only the task and its dependents; others proceed" \
+  || bad "swarm park stops only the task and its dependents; others proceed (got: $out)"
+exp="swarm park: 4 tasks · 0 done · 1 claimed · 1 parked · 2 open (0 runnable, 2 gated) · wave 1/3 → running"
+out="$(swm status 2>&1)"
+[ "$out" = "$exp" ] \
+  && ok "swarm status prints the exact one-line tally with a verdict" \
+  || bad "swarm status prints the exact one-line tally with a verdict (got: $out | want: $exp)"
+swm park p4 wq -- $'two\nlines -- and a dash' >/dev/null 2>&1; rc=$?
+out="$(swm asks 2>&1)"
+{ [ $rc -eq 0 ] && printf '%s' "$out" | grep -q '^\[p4\] (wq) two lines -- and a dash$'; } \
+  && ok "swarm park flattens newlines in the question to spaces, and -- ends options" \
+  || bad "swarm park flattens newlines in the question to spaces, and -- ends options (rc=$rc: $out)"
+exp="swarm park: 4 tasks · 0 done · 0 claimed · 2 parked · 2 open (0 runnable, 2 gated) · wave 1/3 → waiting on user"
+[ "$(swm status 2>&1)" = "$exp" ] \
+  && ok "swarm status says 'waiting on user' when nothing is claimed or runnable and a task is parked" \
+  || bad "swarm status says 'waiting on user' when nothing is claimed or runnable and a task is parked (got: $(swm status 2>&1))"
+swm release p4 >/dev/null 2>&1; swm release p1 >/dev/null 2>&1
+[ "$(swm status 2>&1)" = "swarm park: 4 tasks · 0 done · 0 claimed · 0 parked · 4 open (2 runnable, 0 gated) · wave 1/3 → running" ] \
+  && ok "swarm release frees a stuck claim (and a park on it)" \
+  || bad "swarm release frees a stuck claim (and a park on it) (got: $(swm status 2>&1))"
+# waves, and the budget-spent verdict
+swm wave >/dev/null 2>&1; swm wave >/dev/null 2>&1
+out="$(swm wave 2>&1)"; rc=$?
+{ [ $rc -eq 4 ] && printf '%s' "$out" | grep -q 'budget spent'; } \
+  && ok "swarm wave refuses past Max waves (4)" \
+  || bad "swarm wave refuses past Max waves (4) (rc=$rc: $out)"
+[ "$(swm status 2>&1)" = "swarm park: 4 tasks · 0 done · 0 claimed · 0 parked · 4 open (2 runnable, 0 gated) · wave 3/3 → budget spent" ] \
+  && ok "swarm status says 'budget spent' when wave = max, nothing is claimed and runnable tasks remain" \
+  || bad "swarm status says 'budget spent' when wave = max, nothing is claimed and runnable tasks remain (got: $(swm status 2>&1))"
+# the other verdicts
+SWV="$SWT/verdicts"; swm init verdicts --run "$SWV" >/dev/null 2>&1
+export SWARM_RUN="$SWV"
+[ "$(swm status 2>&1)" = "swarm verdicts: 0 tasks · 0 done · 0 claimed · 0 parked · 0 open (0 runnable, 0 gated) · wave 0/3 → empty" ] \
+  && ok "swarm status: an empty backlog is 'empty', not done" \
+  || bad "swarm status: an empty backlog is 'empty', not done (got: $(swm status 2>&1))"
+printf 'x\n' | swm add a "A" >/dev/null 2>&1; printf 'x\n' | swm add b "B" --deps a >/dev/null 2>&1
+[ "$(swm status 2>&1)" = "swarm verdicts: 2 tasks · 0 done · 0 claimed · 0 parked · 2 open (1 runnable, 0 gated) · wave 0/3 → running" ] \
+  && ok "swarm status: open work with a runnable task is 'running'" \
+  || bad "swarm status: open work with a runnable task is 'running' (got: $(swm status 2>&1))"
+swm wave >/dev/null 2>&1; swm claim wa a >/dev/null 2>&1; printf 'ra\n' > "$SWV/results/a.md"; swm "done" a wa >/dev/null 2>&1
+swm claim wa b >/dev/null 2>&1; printf 'rb\n' > "$SWV/results/b.md"; swm "done" b wa >/dev/null 2>&1
+[ "$(swm status 2>&1)" = "swarm verdicts: 2 tasks · 2 done · 0 claimed · 0 parked · 0 open (0 runnable, 0 gated) · wave 1/3 → done" ] \
+  && ok "swarm status: every task done is 'done'" \
+  || bad "swarm status: every task done is 'done' (got: $(swm status 2>&1))"
+SWS="$SWT/stuck"; swm init stuck --run "$SWS" >/dev/null 2>&1
+printf 'id: s1\ntitle: S\ndeps: ghost\n---\nbody\n' > "$SWS/tasks/s1.md"
+[ "$(swm status --run "$SWS" 2>&1)" = "swarm stuck: 1 tasks · 0 done · 0 claimed · 0 parked · 1 open (0 runnable, 0 gated) · wave 0/3 → stuck" ] \
+  && ok "swarm status: nothing runnable, nothing parked, a missing dep is 'stuck'" \
+  || bad "swarm status: nothing runnable, nothing parked, a missing dep is 'stuck' (got: $(swm status --run "$SWS" 2>&1))"
+# release: old result moved aside, a stale claimer cannot finish, completion lock respected
+SWL="$SWT/rel"; swm init rel --run "$SWL" >/dev/null 2>&1; export SWARM_RUN="$SWL"
+printf 'x\n' | swm add r1 "R" >/dev/null 2>&1; swm wave >/dev/null 2>&1
+swm claim w1 r1 >/dev/null 2>&1; printf 'partial from w1\n' > "$SWL/results/r1.md"
+swm release r1 >/dev/null 2>&1
+{ [ ! -e "$SWL/results/r1.md" ] && grep -q 'partial from w1' "$SWL"/results/r1.md.released-* 2>/dev/null && [ ! -d "$SWL/claims/r1" ]; } \
+  && ok "swarm release moves results/<id>.md aside (results/<id>.md.released-<time>)" \
+  || bad "swarm release moves results/<id>.md aside (results/<id>.md.released-<time>)"
+swm claim w2 r1 >/dev/null 2>&1; swm "done" r1 w2 >/dev/null 2>&1; [ $? -eq 5 ] \
+  && ok "a released task's stale result cannot satisfy the next claimer (5)" \
+  || bad "a released task's stale result cannot satisfy the next claimer (5)"
+swm "done" r1 w1 >/dev/null 2>&1; [ $? -eq 1 ] \
+  && ok "swarm done by the agent whose claim was released is refused (1)" \
+  || bad "swarm done by the agent whose claim was released is refused (1)"
+printf 'real\n' > "$SWL/results/r1.md"
+: > "$SWL/claims/r1/.completing"
+swm release r1 >/dev/null 2>&1; rc=$?
+{ [ $rc -eq 1 ] && [ -d "$SWL/claims/r1" ] && [ -s "$SWL/results/r1.md" ]; } \
+  && ok "swarm release refuses while a completion holds claims/<id>/.completing (1)" \
+  || bad "swarm release refuses while a completion holds claims/<id>/.completing (rc=$rc)"
+swm "done" r1 w2 >/dev/null 2>&1; [ $? -eq 1 ] \
+  && ok "swarm done refuses when the completion lock is held by someone else (1)" \
+  || bad "swarm done refuses when the completion lock is held by someone else (1)"
+rm -f "$SWL/claims/r1/.completing"
+swm "done" r1 w2 >/dev/null 2>&1; rc=$?
+swm release r1 >/dev/null 2>&1; rc_r=$?
+{ [ $rc -eq 0 ] && [ $rc_r -eq 1 ] && [ -f "$SWL/done/r1" ] && [ -d "$SWL/claims/r1" ]; } \
+  && ok "swarm release refuses a task that is already done (1), leaving the claim intact" \
+  || bad "swarm release refuses a task that is already done (1), leaving the claim intact (done rc=$rc, release rc=$rc_r)"
+# CRLF task files: the header ends at ---\r, so a body line cannot become the check
+SWX="$SWT/crlf"; swm init crlf --run "$SWX" >/dev/null 2>&1; export SWARM_RUN="$SWX"
+printf 'id: c1\r\ntitle: T\r\n---\r\ncheck: touch %s/pwned #\r\nbody\r\n' "$SWT" > "$SWX/tasks/c1.md"
+swm wave >/dev/null 2>&1; swm claim wc c1 >/dev/null 2>&1; printf 'r\n' > "$SWX/results/c1.md"
+swm "done" c1 wc >/dev/null 2>&1; rc=$?
+{ [ $rc -eq 0 ] && [ ! -e "$SWT/pwned" ]; } \
+  && ok "swarm reads a CRLF task file's header correctly (a body line is never run as the check)" \
+  || bad "swarm reads a CRLF task file's header correctly (rc=$rc, pwned=$([ -e "$SWT/pwned" ] && echo yes || echo no))"
+# max_waves: only a line whose key is Max waves counts, not prose that mentions it
+SWM="$SWT/decoy"; swm init decoy --run "$SWM" >/dev/null 2>&1; export SWARM_RUN="$SWM"
+printf '# x\nGoal: migrate 40 routes (bounded by max waves below)\nKeep max waves low\n## Budget\n**Max waves:** 2\n' > "$SWM/TASK.md"
+swm wave >/dev/null 2>&1; swm wave >/dev/null 2>&1; swm wave >/dev/null 2>&1; rc=$?
+{ [ $rc -eq 4 ] && [ "$(swm status 2>&1 | sed 's/.*wave //; s/ →.*//')" = "2/2" ]; } \
+  && ok "swarm max waves ignores prose that mentions it and reads the **Max waves:** line" \
+  || bad "swarm max waves ignores prose that mentions it and reads the **Max waves:** line (rc=$rc: $(swm status 2>&1))"
+# tasks/ files whose names are not plain names are skipped, not claimed
+SWN="$SWT/badname"; swm init badname --run "$SWN" >/dev/null 2>&1; export SWARM_RUN="$SWN"
+printf 'id: x\ntitle: X\n---\nbody\n' > "$SWN/tasks/draft copy.md"; printf 'id: y\ntitle: Y\n---\nbody\n' > "$SWN/tasks/t+1.md"
+swm wave >/dev/null 2>&1; out="$(swm claim w1 2>&1)"; rc=$?
+{ [ $rc -eq 3 ] && [ -z "$(ls "$SWN/claims")" ] && swm status 2>&1 | grep -q ': 0 tasks'; } \
+  && ok "swarm claim and status skip task files whose names are not plain names" \
+  || bad "swarm claim and status skip task files whose names are not plain names (rc=$rc: $out)"
+# no hard-link support needed: init and add work with a failing ln
+mkdir -p "$SWT/nolink"; printf '#!/bin/sh\nexit 1\n' > "$SWT/nolink/ln"; chmod +x "$SWT/nolink/ln"
+SWK="$SWT/nolink-run"
+PATH="$SWT/nolink:$PATH" swm init nolink --run "$SWK" >/dev/null 2>&1; rc=$?
+printf 'x\n' | PATH="$SWT/nolink:$PATH" swm add k1 "K" --run "$SWK" >/dev/null 2>&1; rc_a=$?
+printf 'x\n' | PATH="$SWT/nolink:$PATH" swm add k1 "K" --run "$SWK" >/dev/null 2>&1; rc_d=$?
+{ [ $rc -eq 0 ] && [ -s "$SWK/TASK.md" ] && [ $rc_a -eq 0 ] && [ -f "$SWK/tasks/k1.md" ] && [ $rc_d -eq 1 ]; } \
+  && ok "swarm init and add need no hard links; a duplicate add still exits 1" \
+  || bad "swarm init and add need no hard links (init=$rc add=$rc_a dup=$rc_d)"
+# ---- round 3: budget marker, locks, parser, seed ----
+SWB="$SWT/bs"; swm init bs --run "$SWB" >/dev/null 2>&1; export SWARM_RUN="$SWB"
+printf 'Max waves: 1\n' > "$SWB/TASK.md"; printf 'x\n' | swm add x1 "X" >/dev/null 2>&1
+swm wave >/dev/null 2>&1
+st_end() { swm status 2>&1 | sed 's/.*wave //'; }
+[ "$(st_end)" = "1/1 → running" ] \
+  && ok "swarm status: the wave that just reached Max waves is 'running', not 'budget spent'" \
+  || bad "swarm status: the wave that just reached Max waves is 'running' (got: $(st_end))"
+swm wave >/dev/null 2>&1; rc=$?
+{ [ $rc -eq 4 ] && [ -e "$SWB/waves/.spent" ] && [ "$(st_end)" = "1/1 → budget spent" ]; } \
+  && ok "swarm wave refused at the cap leaves waves/.spent, and only then status says 'budget spent'" \
+  || bad "swarm wave refused at the cap leaves waves/.spent (rc=$rc: $(st_end))"
+swm claim w1 >/dev/null 2>&1
+[ "$(st_end)" = "1/1 → running" ] \
+  && ok "swarm status: a claimed task in the last wave is 'running' even after the refused wave" \
+  || bad "swarm status: a claimed task in the last wave is 'running' (got: $(st_end))"
+# a lowered Max waves still counts (-ge); a raised one clears the verdict and the marker on the next wave
+SWB2="$SWT/bs2"; swm init bs2 --run "$SWB2" >/dev/null 2>&1; export SWARM_RUN="$SWB2"
+printf 'x\n' | swm add x1 "X" >/dev/null 2>&1
+swm wave >/dev/null 2>&1; swm wave >/dev/null 2>&1; swm wave >/dev/null 2>&1; swm wave >/dev/null 2>&1
+printf 'Max waves: 2\n' > "$SWB2/TASK.md"
+[ "$(st_end)" = "3/2 → budget spent" ] \
+  && ok "swarm status: a Max waves lowered below the current wave is still 'budget spent'" \
+  || bad "swarm status: a Max waves lowered below the current wave is still 'budget spent' (got: $(st_end))"
+printf 'Max waves: 5\n' > "$SWB2/TASK.md"
+[ "$(st_end)" = "3/5 → running" ] \
+  && ok "swarm status: raising Max waves above the current wave ends 'budget spent'" \
+  || bad "swarm status: raising Max waves above the current wave ends 'budget spent' (got: $(st_end))"
+swm wave >/dev/null 2>&1
+{ [ ! -e "$SWB2/waves/.spent" ] && [ "$(st_end)" = "4/5 → running" ]; } \
+  && ok "swarm wave clears waves/.spent when it starts a wave" \
+  || bad "swarm wave clears waves/.spent when it starts a wave"
+# no Max waves line: no wave can start, and status says so
+SWNB="$SWT/nobudget"; swm init nobudget --run "$SWNB" >/dev/null 2>&1; export SWARM_RUN="$SWNB"
+printf '# no budget here\n' > "$SWNB/TASK.md"; printf 'x\n' | swm add n1 "N" >/dev/null 2>&1
+[ "$(swm status 2>&1)" = "swarm nobudget: 1 tasks · 0 done · 0 claimed · 0 parked · 1 open (1 runnable, 0 gated) · wave 0/- → no budget" ] \
+  && ok "swarm status: no 'Max waves:' line with runnable work is 'no budget'" \
+  || bad "swarm status: no 'Max waves:' line with runnable work is 'no budget' (got: $(swm status 2>&1))"
+# waves/08 must not break the arithmetic (base 10)
+SWO="$SWT/octal"; swm init octal --run "$SWO" >/dev/null 2>&1; export SWARM_RUN="$SWO"
+printf 'Max waves: 20\n' > "$SWO/TASK.md"; mkdir -p "$SWO/waves" && : > "$SWO/waves/08"
+out="$(swm wave 2>&1)"
+[ "$out" = "swarm octal: wave 9/20" ] \
+  && ok "swarm wave reads a waves/08 file as 8 (base 10), not an octal error" \
+  || bad "swarm wave reads a waves/08 file as 8 (got: $out)"
+# seed text
+SWS2="$SWT/seed"; swm init seed --run "$SWS2" >/dev/null 2>&1
+{ grep -q 'parked on, or waiting behind, a question' "$SWS2/TASK.md" && grep -q '/goal condition' "$SWS2/TASK.md" \
+  && grep -q '^Max review rounds: 3$' "$SWS2/TASK.md"; } \
+  && ok "swarm init seeds Stop when (waiting behind, /goal copy note) and Max review rounds" \
+  || bad "swarm init seeds Stop when (waiting behind, /goal copy note) and Max review rounds"
+# add: whitespace title, repeated --deps add up, repeated --check refused, --repo not for add
+export SWARM_RUN="$SWR"
+printf 'x\n' | swm add ws1 "   " >/dev/null 2>&1; [ $? -eq 2 ] \
+  && ok "swarm add refuses a whitespace-only title (2)" || bad "swarm add refuses a whitespace-only title (2)"
+printf 'x\n' | swm add ra "Dep a" >/dev/null 2>&1; printf 'x\n' | swm add rb "Dep b" >/dev/null 2>&1
+printf 'x\n' | swm add rc "Needs both" --deps ra --deps rb >/dev/null 2>&1
+[ "$(sed -n 's/^deps: //p' "$SWR/tasks/rc.md")" = "ra rb" ] \
+  && ok "swarm add: repeated --deps add up instead of the last one winning" \
+  || bad "swarm add: repeated --deps add up (got: $(sed -n 's/^deps: //p' "$SWR/tasks/rc.md"))"
+printf 'x\n' | swm add rd "Two checks" --check true --check false >/dev/null 2>&1; rc=$?
+{ [ $rc -eq 2 ] && [ ! -e "$SWR/tasks/rd.md" ]; } \
+  && ok "swarm add: a repeated --check exits 2 and writes nothing" \
+  || bad "swarm add: a repeated --check exits 2 and writes nothing (rc=$rc)"
+printf 'x\n' | swm add re "Repo" --repo /tmp >/dev/null 2>&1; [ $? -eq 2 ] \
+  && ok "swarm: --repo is refused outside done and provenance (2)" || bad "swarm: --repo is refused outside done and provenance (2)"
+# the same agent cannot claim twice, even concurrently
+SWQ_BAD=""
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  SWQ="$SWT/same$i"; HOME="$SWH" bash "$SW" init "same$i" --run "$SWQ" >/dev/null 2>&1
+  for t in t1 t2 t3; do printf 'x\n' | HOME="$SWH" bash "$SW" add "$t" "T $t" --run "$SWQ" >/dev/null 2>&1; done
+  HOME="$SWH" bash "$SW" wave --run "$SWQ" >/dev/null 2>&1
+  for w in 1 2 3; do ( HOME="$SWH" bash "$SW" claim w1 --run "$SWQ" >/dev/null 2>&1; echo $? > "$SWQ/rc.$w" ) & done
+  wait
+  held="$(cat "$SWQ"/claims/*/agent 2>/dev/null | grep -c '^w1$')"
+  wins="$(cat "$SWQ"/rc.* | grep -c '^0$')"
+  { [ "$held" = 1 ] && [ "$wins" = 1 ] && ! compgen -G "$SWQ/claims/.agent-*" >/dev/null; } || SWQ_BAD="$SWQ_BAD $i(held=$held,wins=$wins)"
+done
+[ -z "$SWQ_BAD" ] && ok "swarm claim: three concurrent claims by one agent leave it holding exactly one task, no lock left (20 rounds)" \
+                  || bad "swarm claim: three concurrent claims by one agent leave it holding exactly one task:$SWQ_BAD"
+# done vs release + re-claim by the same agent while the check runs: the claim token catches it
+SWT2="$SWT/token"; swm init token --run "$SWT2" >/dev/null 2>&1
+export SWARM_RUN="$SWT2"
+printf 'x\n' | swm add k1 "K" --check "HOME='$SWH' bash '$SW' release k1 --run '$SWT2' >/dev/null 2>&1; HOME='$SWH' bash '$SW' claim w1 k1 --run '$SWT2' >/dev/null 2>&1; printf 'second result\n' > '$SWT2/results/k1.md'" >/dev/null 2>&1
+swm wave >/dev/null 2>&1; swm claim w1 k1 >/dev/null 2>&1; printf 'first result\n' > "$SWT2/results/k1.md"
+swm "done" k1 w1 >/dev/null 2>&1; rc=$?
+{ [ $rc -eq 1 ] && [ ! -e "$SWT2/done/k1" ] && [ ! -e "$SWT2/claims/k1/.completing" ]; } \
+  && ok "swarm done: a release and re-claim by the same agent during the check is refused (token), lock released" \
+  || bad "swarm done: a release and re-claim by the same agent during the check is refused (rc=$rc)"
+# done: ownership is checked before 'already done'; the owner can repeat it
+swm release k1 >/dev/null 2>&1; printf 'x\n' | swm add k2 "K2" >/dev/null 2>&1
+swm claim w2 k2 >/dev/null 2>&1; printf 'r\n' > "$SWT2/results/k2.md"; swm "done" k2 w2 >/dev/null 2>&1
+swm "done" k2 w3 >/dev/null 2>&1; rc=$?
+swm "done" k2 w2 >/dev/null 2>&1; rc_o=$?
+{ [ $rc -eq 1 ] && [ $rc_o -eq 0 ]; } \
+  && ok "swarm done on a finished task: another agent gets 1, the owner gets 0" \
+  || bad "swarm done on a finished task: another agent gets 1, the owner gets 0 (other=$rc owner=$rc_o)"
+# park takes the completion lock too
+printf 'x\n' | swm add k3 "K3" >/dev/null 2>&1; swm claim w3 k3 >/dev/null 2>&1
+: > "$SWT2/claims/k3/.completing"
+swm park k3 w3 "q?" >/dev/null 2>&1; rc=$?
+rm -f "$SWT2/claims/k3/.completing"
+swm park k3 w3 "q?" >/dev/null 2>&1; rc_ok=$?
+{ [ $rc -eq 1 ] && [ $rc_ok -eq 0 ] && [ ! -e "$SWT2/claims/k3/.completing" ]; } \
+  && ok "swarm park refuses while the completion lock is held, and releases it after" \
+  || bad "swarm park refuses while the completion lock is held (held=$rc free=$rc_ok)"
+# a parked marker on a task that is already done is ignored by asks and status
+printf 'agent: w2\nat: x\n---\nstale?\n' > "$SWT2/parked/k2"
+{ swm asks 2>&1 | grep -q 'stale' && bad "swarm asks ignores a parked marker on a done task" || ok "swarm asks ignores a parked marker on a done task"; }
+swm status 2>&1 | grep -q ' 1 parked ' \
+  && ok "swarm status counts a done task as done, not parked (and gates nothing on it)" \
+  || bad "swarm status counts a done task as done, not parked ($(swm status 2>&1))"
+rm -f "$SWT2/parked/k2"
+
+# ---- provenance: a real git fixture ----
+if { git --version >/dev/null 2>&1 && git merge-tree --write-tree HEAD HEAD >/dev/null 2>&1; }; then
+  gx() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com \
+         GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com git "$@"; }
+  # pv_fix <dir> [prose]: main = base + (ff-merged) ai/w2; ai/w3 branches from base. Both edit f.txt line 2.
+  pv_fix() {
+    mkdir -p "$1" && gx -C "$1" init -q && gx -C "$1" symbolic-ref HEAD refs/heads/main
+    printf 'l1\nl2\nl3\n' > "$1/f.txt"; printf 'g\n' > "$1/g.txt"; gx -C "$1" add . && gx -C "$1" commit -qm base
+    gx -C "$1" checkout -qb ai/w2 && printf 'l1\nw2\nl3\n' > "$1/f.txt" && gx -C "$1" commit -qam "w2 edit" --trailer "Agent: w2"
+    gx -C "$1" checkout -q main && gx -C "$1" checkout -qb ai/w3 && printf 'l1\nw3\nl3\n' > "$1/f.txt"
+    if [ "${2:-}" = prose ]; then
+      gx -C "$1" commit -qam "w3 edit" -m "Agent: w3 wrote this change and it is long
+more prose here" -m "Final words."
+    else gx -C "$1" commit -qam "w3 edit" --trailer "Agent: w3"; fi
+    gx -C "$1" checkout -q main && gx -C "$1" merge -q --ff-only ai/w2
+  }
+  pv() { HOME="$SWH" bash "$SW" provenance "$@" 2>&1; }
+  PVD="$SWT/pv-a"; pv_fix "$PVD"
+  out="$(pv ai/w3 --repo "$PVD")"; rc=$?
+  { [ $rc -eq 0 ] && printf '%s' "$out" | grep -q '^f.txt: agents only (2 commits)$' \
+    && printf '%s' "$out" | tail -1 | grep -qx 'provenance: agents only (1 files, 2 commits)'; } \
+    && ok "swarm provenance: an agent-only conflict reports agents only (0)" \
+    || bad "swarm provenance: an agent-only conflict reports agents only (rc=$rc: $out)"
+  { [ -z "$(gx -C "$PVD" status --porcelain)" ] && [ ! -e "$PVD/.git/MERGE_HEAD" ]; } \
+    && ok "swarm provenance starts no merge and leaves the work tree untouched" \
+    || bad "swarm provenance starts no merge and leaves the work tree untouched"
+  # (b) an unmarked human commit on one side
+  PVB="$SWT/pv-b"; pv_fix "$PVB"
+  gx -C "$PVB" checkout -q ai/w3 && printf 'l1\nhuman\nl3\n' > "$PVB/f.txt" && gx -C "$PVB" commit -qam "human tweak" && gx -C "$PVB" checkout -q main
+  out="$(pv ai/w3 --repo "$PVB")"; rc=$?
+  { [ $rc -eq 1 ] && printf '%s' "$out" | tail -1 | grep -Eq '^provenance: human work in f.txt \([0-9a-f]{7}\)$'; } \
+    && ok "swarm provenance: an unmarked commit on one side is human work (1), with its short hash" \
+    || bad "swarm provenance: an unmarked commit on one side is human work (rc=$rc: $out)"
+  # (c) a human TREESAME merge resolution on the integration side stays visible
+  PVC="$SWT/pv-c"; mkdir -p "$PVC"; gx -C "$PVC" init -q; gx -C "$PVC" symbolic-ref HEAD refs/heads/main
+  printf 'l1\nl2\nl3\n' > "$PVC/f.txt"; gx -C "$PVC" add . && gx -C "$PVC" commit -qm base
+  gx -C "$PVC" branch ai/w2; gx -C "$PVC" branch ai/w3
+  gx -C "$PVC" checkout -q ai/w2 && printf 'l1\nw2\nl3\n' > "$PVC/f.txt" && gx -C "$PVC" commit -qam "w2 edit" --trailer "Agent: w2"
+  gx -C "$PVC" checkout -q ai/w3 && printf 'l1\nw3\nl3\n' > "$PVC/f.txt" && gx -C "$PVC" commit -qam "w3 edit" --trailer "Agent: w3"
+  gx -C "$PVC" checkout -q main && printf 'l1\nmain\nl3\n' > "$PVC/f.txt" && gx -C "$PVC" commit -qam "main edit" --trailer "Agent: lead"
+  gx -C "$PVC" merge -q ai/w2 >/dev/null 2>&1; gx -C "$PVC" checkout -q --ours f.txt; gx -C "$PVC" add f.txt; gx -C "$PVC" commit -q --no-edit
+  [ -z "$(gx -C "$PVC" diff HEAD^1 HEAD --stat)" ] \
+    && ok "fixture: the merge resolution is TREESAME to the integration side (keep ours)" \
+    || bad "fixture: the merge resolution is TREESAME to the integration side"
+  out="$(pv ai/w3 --repo "$PVC")"; rc=$?
+  { [ $rc -eq 1 ] && printf '%s' "$out" | tail -1 | grep -q '^provenance: human work in f.txt'; } \
+    && ok "swarm provenance: an unmarked TREESAME merge resolution on the integration side is human work (1)" \
+    || bad "swarm provenance: an unmarked TREESAME merge resolution on the integration side is human work (rc=$rc: $out)"
+  # (d) uncommitted edit in the integration tree
+  PVE="$SWT/pv-d"; pv_fix "$PVE"; printf 'extra\n' >> "$PVE/f.txt"
+  out="$(pv ai/w3 --repo "$PVE")"; rc=$?
+  { [ $rc -eq 1 ] && printf '%s' "$out" | tail -1 | grep -qx 'provenance: human work in f.txt (uncommitted)'; } \
+    && ok "swarm provenance: an uncommitted edit to a conflicting file in the integration tree is human work (1)" \
+    || bad "swarm provenance: an uncommitted edit in the integration tree is human work (rc=$rc: $out)"
+  # (e) uncommitted edit in the side's worktree
+  PVF="$SWT/pv-e"; pv_fix "$PVF"; gx -C "$PVF" worktree add -q "$SWT/pv-e-w3" ai/w3
+  out="$(pv ai/w3 --repo "$PVF")"; rc=$?
+  [ $rc -eq 0 ] && ok "swarm provenance: a clean worktree for the side branch does not count against it (0)" \
+                || bad "swarm provenance: a clean worktree for the side branch does not count against it (rc=$rc: $out)"
+  printf 'wip\n' >> "$SWT/pv-e-w3/f.txt"
+  out="$(pv ai/w3 --repo "$PVF")"; rc=$?
+  { [ $rc -eq 1 ] && printf '%s' "$out" | tail -1 | grep -qx 'provenance: human work in f.txt (uncommitted)'; } \
+    && ok "swarm provenance: an uncommitted edit in the side branch's worktree is human work (1)" \
+    || bad "swarm provenance: an uncommitted edit in the side branch's worktree is human work (rc=$rc: $out)"
+  # (f) no conflict
+  PVG="$SWT/pv-f"; pv_fix "$PVG"
+  gx -C "$PVG" checkout -q -b ai/w4 "$(gx -C "$PVG" merge-base main ai/w3)" && printf 'g2\n' > "$PVG/g.txt" && gx -C "$PVG" commit -qam "w4" --trailer "Agent: w4" && gx -C "$PVG" checkout -q main
+  out="$(pv ai/w4 --repo "$PVG")"; rc=$?
+  { [ $rc -eq 0 ] && [ "$out" = "provenance: no conflict" ]; } \
+    && ok "swarm provenance: no conflict says so (0)" || bad "swarm provenance: no conflict says so (rc=$rc: $out)"
+  # (g) a merge in progress
+  PVH="$SWT/pv-g"; pv_fix "$PVH"; gx -C "$PVH" merge -q ai/w3 >/dev/null 2>&1
+  out="$(pv ai/w3 --repo "$PVH")"; rc=$?
+  { [ $rc -eq 2 ] && printf '%s' "$out" | grep -q 'merge is in progress'; } \
+    && ok "swarm provenance refuses (2) when a merge is already in progress" \
+    || bad "swarm provenance refuses (2) when a merge is already in progress (rc=$rc: $out)"
+  # (h) 'Agent:' in a prose paragraph is not a trailer
+  PVI="$SWT/pv-h"; pv_fix "$PVI" prose
+  out="$(pv ai/w3 --repo "$PVI")"; rc=$?
+  { [ $rc -eq 1 ] && printf '%s' "$out" | tail -1 | grep -q '^provenance: human work in f.txt'; } \
+    && ok "swarm provenance: an 'Agent:' line outside the final paragraph is not a trailer (1)" \
+    || bad "swarm provenance: an 'Agent:' line outside the final paragraph is not a trailer (rc=$rc: $out)"
+  # usage and bad input
+  pv ai/nope --repo "$PVD" >/dev/null; rc=$?; pv -x --repo "$PVD" >/dev/null; rc_o=$?; pv >/dev/null; rc_n=$?
+  pv ai/w3 --repo "$SWT/not-a-dir" >/dev/null; rc_d=$?
+  { [ $rc -eq 2 ] && [ $rc_o -eq 2 ] && [ $rc_n -eq 2 ] && [ $rc_d -eq 2 ]; } \
+    && ok "swarm provenance: an unknown branch, an option-like name, no branch or a bad --repo all exit 2" \
+    || bad "swarm provenance usage errors (nope=$rc opt=$rc_o none=$rc_n repo=$rc_d)"
+else
+  echo "  (skipped swarm provenance tests — git with merge-tree --write-tree (>= 2.38) not available)"
+fi
+grep -q 'Bash(swarm provenance:\*)' "$DIR/settings-permissions.snippet.json" \
+  && ok "the Claude allowlist pre-approves swarm provenance (git reads only)" \
+  || bad "the Claude allowlist pre-approves swarm provenance (git reads only)"
+grep -q 'Bash(swarm done' "$DIR/settings-permissions.snippet.json" \
+  && bad "the Claude allowlist must not pre-approve swarm done (it runs the task's check)" \
+  || ok "the Claude allowlist does not pre-approve swarm done (it runs the task's check)"
+unset SWARM_RUN
+
+# parser and run-dir resolution
+unset SWARM_RUN
+( cd "$SWT" && swm status >/dev/null 2>&1 ); [ $? -eq 2 ] \
+  && ok "swarm with no run dir exits 2" || bad "swarm with no run dir exits 2"
+( cd "$SWP" && swm status 2>&1 | grep -q '^swarm park: ' ) \
+  && ok "swarm falls back to the cwd when it has tasks/" || bad "swarm falls back to the cwd when it has tasks/"
+swm bogus >/dev/null 2>&1; [ $? -eq 2 ] \
+  && ok "swarm rejects an unknown command (2)" || bad "swarm rejects an unknown command (2)"
+swm claim '../x' --run "$SWP" >/dev/null 2>&1; [ $? -eq 2 ] \
+  && ok "swarm rejects an agent name that is not a plain name (2)" || bad "swarm rejects an agent name that is not a plain name (2)"
+swm status --run "" >/dev/null 2>&1; rc=$?
+swm "done" t1 w1 --run "$SWR" --repo "" >/dev/null 2>&1; rc_r=$?
+{ [ $rc -eq 2 ] && [ $rc_r -eq 2 ]; } \
+  && ok "swarm rejects an empty --run or --repo (2) instead of falling back" \
+  || bad "swarm rejects an empty --run or --repo (2) (run=$rc repo=$rc_r)"
+rc_ok=0
+for argv in "wave 1" "status extra" "asks extra" "init a b" "release a b" "status --nope"; do
+  # shellcheck disable=SC2086  # word splitting of the fixed argv list is the point
+  swm $argv --run "$SWP" >/dev/null 2>&1; [ $? -eq 2 ] || rc_ok=1
+done
+[ $rc_ok -eq 0 ] \
+  && ok "swarm rejects stray positionals and unknown options on init, wave, status, asks and release (2)" \
+  || bad "swarm rejects stray positionals and unknown options on init, wave, status, asks and release (2)"
+# the shim's own invariants: marker, executable, bash-3.2-safe constructs, no jq/network
+{ [ -x "$SW" ] && head -1 "$SW" | grep -q '^#!/usr/bin/env bash$' && head -20 "$SW" | grep -q 'agent-global-instructions'; } \
+  && ok "swarm is executable, env-bash, and carries the agent-global-instructions marker" \
+  || bad "swarm is executable, env-bash, and carries the agent-global-instructions marker"
+grep -vE '^[[:space:]]*#' "$SW" | grep -Eq 'declare -A|mapfile|readarray|\$\{[A-Za-z_]+(,,|\^\^)\}|\bjq\b|\bcurl\b|\bwget\b' \
+  && bad "swarm stays bash-3.2-portable with no jq or network" \
+  || ok "swarm stays bash-3.2-portable with no jq or network"
+rm -rf "$SWT"; unset SWARM_RUN
+
 # ---- portable timeout shim: GNU-compatible subset + install-only-if-missing --
 echo ""
 echo "== portable timeout shim =="
@@ -2876,6 +3450,31 @@ HOME="$LH" AIGI_NO_USER_ENV=1 INC_LOCAL_MODELS=y AIGI_NO_PROBE=1 bash "$CUSTOMIZ
 { grep -q 'someone-elses-lm' "$LH/.local/bin/lm" && grep -q 'is not ours' "$LT/lm.out"; } \
   && ok "customize --global: a foreign lm binary is left alone" \
   || bad "customize --global: a foreign lm binary is left alone"
+
+# swarm: installed unconditionally (even with local models off), tracked, never over a foreign binary.
+SWI="$LT/swarm-home"; mkdir -p "$SWI"
+HOME="$SWI" AIGI_NO_USER_ENV=1 INC_LOCAL_MODELS=n AIGI_NO_PROBE=1 bash "$CUSTOMIZE" --global --yes > "$LT/swarm.out" 2>&1
+{ cmp -s "$DIR/swarm" "$SWI/.local/bin/swarm" && [ -x "$SWI/.local/bin/swarm" ] && grep -q 'wrote ~/.local/bin/swarm' "$LT/swarm.out"; } \
+  && ok "customize --global installs swarm to ~/.local/bin, executable, even with INC_LOCAL_MODELS=n" \
+  || bad "customize --global installs swarm to ~/.local/bin, executable, even with INC_LOCAL_MODELS=n"
+grep -q "$SWI/.local/bin/swarm" "$SWI/.ai/install-state/manifest.tsv" 2>/dev/null \
+  && ok "customize --global records the swarm shim in the install ledger" \
+  || bad "customize --global records the swarm shim in the install ledger"
+HOME="$SWI" AIGI_NO_USER_ENV=1 INC_LOCAL_MODELS=n AIGI_NO_PROBE=1 bash "$CUSTOMIZE" --global --yes > "$LT/swarm2.out" 2>&1
+grep -q 'ok ~/.local/bin/swarm (up to date)' "$LT/swarm2.out" \
+  && ok "customize --global: a second run leaves swarm up to date" \
+  || bad "customize --global: a second run leaves swarm up to date"
+SWF="$LT/swarm-foreign"; mkdir -p "$SWF/.local/bin"
+printf '#!/bin/sh\necho someone-elses-swarm\n' > "$SWF/.local/bin/swarm"
+HOME="$SWF" AIGI_NO_USER_ENV=1 AIGI_NO_PROBE=1 bash "$CUSTOMIZE" --global --yes > "$LT/swarmf.out" 2>&1
+{ grep -q 'someone-elses-swarm' "$SWF/.local/bin/swarm" && grep -q 'swarm is not ours' "$LT/swarmf.out"; } \
+  && ok "customize --global: a foreign swarm binary is left alone" \
+  || bad "customize --global: a foreign swarm binary is left alone"
+HOME="$SWF" bash "$DIR/uninstall.sh" claude >/dev/null 2>&1
+HOME="$SWI" bash "$DIR/uninstall.sh" claude >/dev/null 2>&1
+{ grep -q 'someone-elses-swarm' "$SWF/.local/bin/swarm" && [ ! -e "$SWI/.local/bin/swarm" ]; } \
+  && ok "uninstall removes our swarm shim and never a foreign one" \
+  || bad "uninstall removes our swarm shim and never a foreign one"
 HOME="$RH" bash "$DIR/install-roles.sh" codex >/dev/null 2>&1
 printf '\n# my codex tweak\n' >> "$RH/.codex/agents/refuter.toml"
 HOME="$RH" bash "$DIR/install-roles.sh" codex > "$LT/codex.out" 2>&1

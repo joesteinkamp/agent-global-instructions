@@ -87,7 +87,7 @@ at one, ask.
 
 - **Destructive or irreversible actions.**
 - **Spending money.**
-- **External sends** — email, posts, commits — unless I asked.
+- **External sends** — email, posts, commits, pushes — unless I asked.
 - **A Change Log entry** — propose it; never write or commit one unapproved.
 - **The per-tool confirmations below** — sends, calendar writes, placing orders.
 - **Never launch a delegate with a full-bypass flag**
@@ -224,11 +224,13 @@ file.
   finding, plan, or claim that matters, and tell it to break the conclusion, not
   confirm it — **an agent must never be the sole checker of its own work.**
   Surface disagreements to me; don't silently pick a winner.
-- **One review round, then check in.** On a multi-phase build, fix what the
-  first refuter round finds, then stop and tell me what's left and what another
-  round would cost in time before starting one. Don't start a second round
-  without my go-ahead. Hardening I never asked for is scope growth, and "finish
-  the whole task" doesn't cover it.
+- **Review rounds run until a clear goal is met.** On a multi-phase build, keep
+  fixing and re-reviewing while there is a stated, checkable done-condition and
+  each round still finds defects inside it. Stop when a round finds nothing new
+  in scope or the brief's review-round cap is reached (three if it names none),
+  and say how many rounds ran. With no checkable done-condition, fix what the
+  first round finds and check in before starting another. Hardening against findings outside the goal is scope growth,
+  and "finish the whole task" doesn't cover it.
 - **Give every agent a disjoint scope and full context.** Name the files or area
   each one owns — two agents editing one file lose work — and put everything they
   need in the spawn prompt: they inherit the project instructions, not this
@@ -253,14 +255,20 @@ file.
   by role, and what to fall back to where there's no team construct.
 - **Delegation goes one level deep** — agents don't spawn their own agents. The
   main thread integrates the results and reports.
+- **Many tasks or a long unattended run get a backlog, not a bigger team.** When
+  the work splits into more tasks than lenses, or has to keep going past the
+  turn, write each task to a backlog with `swarm` and let workers claim them in
+  waves, under a budget and a stop condition written in the brief. The protocol
+  is in `~/.ai/orchestration.md`.
 
 ## Parallel AI models on one repo
 
 - I often run several AI assistants on the same repo at once. **Treat concurrent-agent use as the default assumption** — the preflight above then applies every time, not just when you can see another agent, and the primary checkout is the **integration** tree even when it looks clean right now.
 - **One dev server, in the integration tree only** — bound `0.0.0.0`, served the way I preview web work. Never start a server per worktree. **You own its lifecycle:** stop any server you start when the task ends, and never serve a directory another agent is working in. On an unattended run (a goal or loop turn, a scheduled or headless run) nobody is there to open a preview: write the file, give its path, and start no server, because a loop that serves every run leaves a server behind each time. A server the run needs for its own measurements is fine; stop it when they're done.
-- **Converge continuously:** fold each `ai/*` branch into `integration` as it advances (a short-interval auto-merge loop); hot-reload then surfaces every agent's changes near-live. Liveness tracks commit cadence — commit WIP often. On a merge conflict, stop and surface it; never auto-resolve.
+- **Converge continuously:** fold each `ai/*` branch into `integration` as it advances (a short-interval auto-merge loop); hot-reload then surfaces every agent's changes near-live. Liveness tracks commit cadence — commit WIP often. On a merge conflict, resolve it only under the next rule; otherwise stop and surface it.
 - **Reap an agent tree when its work is proven merged, not when the agent goes quiet.** A branch folded into `integration` is only safe to reap once `integration` itself has landed on the default branch — until then the tree stays. Then `git worktree remove ../<repo>-<agent>` and `git branch -d ai/<agent>`, neither forced. **The integration tree is never removed** — it's the primary checkout, and the dev server is watching it.
-- **Scope agents to disjoint areas** (feature / dir / route) so merges stay clean, and give one owner the lockfiles / migrations / generated files. When supported, a dedicated **integrator agent** can run the loop and resolve conflicts.
+- **Scope agents to disjoint areas** (feature / dir / route) so merges stay clean, and give one owner the lockfiles / migrations / generated files. When supported, a dedicated **integrator agent** can run the loop.
+- **Resolve a conflict between agents only when you can prove no regression.** Git can't tell my commits from an agent's (they share my identity), so agents mark theirs: commit in a worktree or swarm with `git commit --trailer "Agent: <your name>"`. Before merging, run `swarm provenance <branch>` from the integration tree; you may resolve the conflict only when it reports agents only. An unmarked commit, or an uncommitted edit to a conflicting file, is mine. The merged result must then pass the project's checks, and nothing that passed on either side may fail after. Your merge commit carries the trailer too, and says what you resolved and which checks proved it. A conflict that touches my work, or one no check can vouch for, stops and comes to me.
 - **Another agent's uncommitted work is untouchable.** Never stage, commit, move, or delete files you didn't create, and never switch HEAD in a tree you don't own.
 - **Assume another agent may be mid-flight on the same task.** Two agents given the same brief produce two different good answers, not one merged one. When you find another agent's output covering your task, keep both and surface the difference — reconciling competing deliverables is my call, not yours.
 
