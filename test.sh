@@ -2344,7 +2344,7 @@ printf 'b is built\n' > "$SWR/results/t2.md"
 ( cd "$SWT" && swm "done" t2 w2 >/dev/null 2>&1 ); [ $? -eq 5 ] \
   && ok "swarm done runs the check from the cwd and refuses when it fails (5)" \
   || bad "swarm done runs the check from the cwd and refuses when it fails (5)"
-{ [ ! -e "$SWR/done/t2" ] && [ ! -d "$SWR/claims/t2/.completing" ]; } \
+{ [ ! -e "$SWR/done/t2" ] && [ ! -e "$SWR/claims/t2/.completing" ]; } \
   && ok "swarm done leaves no done marker or lock when the check fails" \
   || bad "swarm done leaves no done marker or lock when the check fails"
 mkdir -p "$SWT/repo/results"; printf 'x\n' > "$SWT/repo/results/t2.md"
@@ -2390,11 +2390,60 @@ for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
   done
   wait
   wins="$(cat "$SWV"/rc.* | grep -c '^0$')"; fours="$(cat "$SWV"/rc.* | grep -c '^4$')"
-  dirs="$(find "$SWV/waves" -mindepth 1 -maxdepth 1 -type d | grep -c .)"
+  dirs="$(find "$SWV/waves" -mindepth 1 -maxdepth 1 -type f ! -name '.*' | grep -c .)"
   { [ "$wins" = 2 ] && [ "$fours" = 3 ] && [ "$dirs" = 2 ]; } || SWW_BAD="$SWW_BAD $i(wins=$wins,over=$fours,dirs=$dirs)"
 done
 [ -z "$SWW_BAD" ] && ok "swarm wave: five concurrent callers on a 2-wave budget, exactly two start (15 rounds)" \
                   || bad "swarm wave: five concurrent callers on a 2-wave budget, exactly two start:$SWW_BAD"
+# the same races with an external mkdir that LIES (always exits 0, even if the dir exists), as
+# uutils coreutils' can under races: no lock or claim may depend on mkdir's exit status
+FAKEBIN="$SWT/fakebin"; mkdir -p "$FAKEBIN"
+cat > "$FAKEBIN/mkdir" <<'FAKEEOF'
+#!/bin/sh
+for a in "$@"; do case "$a" in -*) ;; *) [ -d "$a" ] || /bin/mkdir -p "$a" 2>/dev/null;; esac; done
+exit 0
+FAKEEOF
+chmod +x "$FAKEBIN/mkdir"
+lie() { PATH="$FAKEBIN:$PATH" HOME="$SWH" bash "$SW" "$@"; }
+LIE_BAD=""
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+  # five claimers on one task
+  D="$SWT/lie-c$i"; lie init "lie-c$i" --run "$D" >/dev/null 2>&1
+  printf 'x\n' | lie add only "Only" --run "$D" >/dev/null 2>&1; lie wave --run "$D" >/dev/null 2>&1
+  for w in 1 2 3 4 5; do ( lie claim "w$w" only --run "$D" >/dev/null 2>&1; echo $? > "$D/rc.$w" ) & done
+  wait
+  wins="$(cat "$D"/rc.* | grep -c '^0$')"; lose="$(cat "$D"/rc.* | grep -c '^3$')"
+  { [ "$wins" = 1 ] && [ "$lose" = 4 ]; } || LIE_BAD="$LIE_BAD claim$i(wins=$wins,lose=$lose)"
+  # six auto-pickers, four tasks
+  D="$SWT/lie-a$i"; lie init "lie-a$i" --run "$D" >/dev/null 2>&1
+  for t in t1 t2 t3 t4; do printf 'x\n' | lie add "$t" "T $t" --run "$D" >/dev/null 2>&1; done
+  lie wave --run "$D" >/dev/null 2>&1
+  for w in 1 2 3 4 5 6; do ( lie claim "w$w" --run "$D" > "$D/got.$w" 2>/dev/null; echo $? > "$D/rc.$w" ) & done
+  wait
+  { [ "$(cat "$D"/rc.* | grep -c '^0$')" = 4 ] && [ "$(cat "$D"/got.* | sort -u | grep -c .)" = 4 ]; } || LIE_BAD="$LIE_BAD auto$i"
+  # five waves on a 2-wave budget
+  D="$SWT/lie-w$i"; lie init "lie-w$i" --run "$D" >/dev/null 2>&1; printf 'Max waves: 2\n' > "$D/TASK.md"
+  for w in 1 2 3 4 5; do ( lie wave --run "$D" >/dev/null 2>&1; echo $? > "$D/rc.$w" ) & done
+  wait
+  wins="$(cat "$D"/rc.* | grep -c '^0$')"; over="$(cat "$D"/rc.* | grep -c '^4$')"
+  { [ "$wins" = 2 ] && [ "$over" = 3 ]; } || LIE_BAD="$LIE_BAD wave$i(wins=$wins,over=$over)"
+  # three claims by one agent
+  D="$SWT/lie-s$i"; lie init "lie-s$i" --run "$D" >/dev/null 2>&1
+  for t in t1 t2 t3; do printf 'x\n' | lie add "$t" "T $t" --run "$D" >/dev/null 2>&1; done
+  lie wave --run "$D" >/dev/null 2>&1
+  for w in 1 2 3; do ( lie claim w1 --run "$D" >/dev/null 2>&1; echo $? > "$D/rc.$w" ) & done
+  wait
+  [ "$(cat "$D"/claims/*/agent 2>/dev/null | grep -c '^w1$')" = 1 ] || LIE_BAD="$LIE_BAD same$i"
+done
+[ -z "$LIE_BAD" ] && ok "swarm: claim, auto-pick, wave and same-agent races hold with an mkdir that always exits 0 (12 rounds each)" \
+                  || bad "swarm: races with a lying mkdir:$LIE_BAD"
+# the completion lock is an exclusive file too: with a lying mkdir, release still refuses while it is held
+D="$SWT/lie-l"; lie init lie-l --run "$D" >/dev/null 2>&1; printf 'x\n' | lie add r1 "R" --run "$D" >/dev/null 2>&1
+lie wave --run "$D" >/dev/null 2>&1; lie claim w1 r1 --run "$D" >/dev/null 2>&1; : > "$D/claims/r1/.completing"
+lie release r1 --run "$D" >/dev/null 2>&1; rc=$?
+{ [ $rc -eq 1 ] && [ -f "$D/claims/r1/claim" ]; } \
+  && ok "swarm release refuses while the completion lock file exists, even with a lying mkdir (1)" \
+  || bad "swarm release refuses while the completion lock file exists, even with a lying mkdir (rc=$rc)"
 # park + asks + dependents
 SWP="$SWT/park"; HOME="$SWH" bash "$SW" init park --run "$SWP" >/dev/null 2>&1
 export SWARM_RUN="$SWP"
@@ -2484,7 +2533,7 @@ swm "done" r1 w1 >/dev/null 2>&1; [ $? -eq 1 ] \
   && ok "swarm done by the agent whose claim was released is refused (1)" \
   || bad "swarm done by the agent whose claim was released is refused (1)"
 printf 'real\n' > "$SWL/results/r1.md"
-mkdir "$SWL/claims/r1/.completing"
+: > "$SWL/claims/r1/.completing"
 swm release r1 >/dev/null 2>&1; rc=$?
 { [ $rc -eq 1 ] && [ -d "$SWL/claims/r1" ] && [ -s "$SWL/results/r1.md" ]; } \
   && ok "swarm release refuses while a completion holds claims/<id>/.completing (1)" \
@@ -2492,7 +2541,7 @@ swm release r1 >/dev/null 2>&1; rc=$?
 swm "done" r1 w2 >/dev/null 2>&1; [ $? -eq 1 ] \
   && ok "swarm done refuses when the completion lock is held by someone else (1)" \
   || bad "swarm done refuses when the completion lock is held by someone else (1)"
-rmdir "$SWL/claims/r1/.completing"
+rm -f "$SWL/claims/r1/.completing"
 swm "done" r1 w2 >/dev/null 2>&1; rc=$?
 swm release r1 >/dev/null 2>&1; rc_r=$?
 { [ $rc -eq 0 ] && [ $rc_r -eq 1 ] && [ -f "$SWL/done/r1" ] && [ -d "$SWL/claims/r1" ]; } \
@@ -2569,11 +2618,11 @@ printf '# no budget here\n' > "$SWNB/TASK.md"; printf 'x\n' | swm add n1 "N" >/d
   || bad "swarm status: no 'Max waves:' line with runnable work is 'no budget' (got: $(swm status 2>&1))"
 # waves/08 must not break the arithmetic (base 10)
 SWO="$SWT/octal"; swm init octal --run "$SWO" >/dev/null 2>&1; export SWARM_RUN="$SWO"
-printf 'Max waves: 20\n' > "$SWO/TASK.md"; mkdir -p "$SWO/waves/08"
+printf 'Max waves: 20\n' > "$SWO/TASK.md"; mkdir -p "$SWO/waves" && : > "$SWO/waves/08"
 out="$(swm wave 2>&1)"
 [ "$out" = "swarm octal: wave 9/20" ] \
-  && ok "swarm wave reads a waves/08 dir as 8 (base 10), not an octal error" \
-  || bad "swarm wave reads a waves/08 dir as 8 (got: $out)"
+  && ok "swarm wave reads a waves/08 file as 8 (base 10), not an octal error" \
+  || bad "swarm wave reads a waves/08 file as 8 (got: $out)"
 # seed text
 SWS2="$SWT/seed"; swm init seed --run "$SWS2" >/dev/null 2>&1
 { grep -q 'parked on, or waiting behind, a question' "$SWS2/TASK.md" && grep -q '/goal condition' "$SWS2/TASK.md" \
@@ -2615,7 +2664,7 @@ export SWARM_RUN="$SWT2"
 printf 'x\n' | swm add k1 "K" --check "HOME='$SWH' bash '$SW' release k1 --run '$SWT2' >/dev/null 2>&1; HOME='$SWH' bash '$SW' claim w1 k1 --run '$SWT2' >/dev/null 2>&1; printf 'second result\n' > '$SWT2/results/k1.md'" >/dev/null 2>&1
 swm wave >/dev/null 2>&1; swm claim w1 k1 >/dev/null 2>&1; printf 'first result\n' > "$SWT2/results/k1.md"
 swm "done" k1 w1 >/dev/null 2>&1; rc=$?
-{ [ $rc -eq 1 ] && [ ! -e "$SWT2/done/k1" ] && [ ! -d "$SWT2/claims/k1/.completing" ]; } \
+{ [ $rc -eq 1 ] && [ ! -e "$SWT2/done/k1" ] && [ ! -e "$SWT2/claims/k1/.completing" ]; } \
   && ok "swarm done: a release and re-claim by the same agent during the check is refused (token), lock released" \
   || bad "swarm done: a release and re-claim by the same agent during the check is refused (rc=$rc)"
 # done: ownership is checked before 'already done'; the owner can repeat it
@@ -2628,11 +2677,11 @@ swm "done" k2 w2 >/dev/null 2>&1; rc_o=$?
   || bad "swarm done on a finished task: another agent gets 1, the owner gets 0 (other=$rc owner=$rc_o)"
 # park takes the completion lock too
 printf 'x\n' | swm add k3 "K3" >/dev/null 2>&1; swm claim w3 k3 >/dev/null 2>&1
-mkdir "$SWT2/claims/k3/.completing"
+: > "$SWT2/claims/k3/.completing"
 swm park k3 w3 "q?" >/dev/null 2>&1; rc=$?
-rmdir "$SWT2/claims/k3/.completing"
+rm -f "$SWT2/claims/k3/.completing"
 swm park k3 w3 "q?" >/dev/null 2>&1; rc_ok=$?
-{ [ $rc -eq 1 ] && [ $rc_ok -eq 0 ] && [ ! -d "$SWT2/claims/k3/.completing" ]; } \
+{ [ $rc -eq 1 ] && [ $rc_ok -eq 0 ] && [ ! -e "$SWT2/claims/k3/.completing" ]; } \
   && ok "swarm park refuses while the completion lock is held, and releases it after" \
   || bad "swarm park refuses while the completion lock is held (held=$rc free=$rc_ok)"
 # a parked marker on a task that is already done is ignored by asks and status

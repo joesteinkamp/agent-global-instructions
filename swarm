@@ -11,11 +11,16 @@
 # Run dir:
 #   TASK.md  STATE.md          the brief (Goal, Budget, Stop when) and rolling summary — the lead's
 #   tasks/<id>.md              one task per file — the lead writes; nobody else
-#   claims/<id>/agent          created by mkdir (atomic on a LOCAL filesystem)
+#   claims/<id>/claim          the claim: created exclusively (bash noclobber, O_EXCL), so exactly one
+#                              claimer wins; atomic on a LOCAL filesystem. Beside it: agent, token
 #   results/<id>.md            the claiming worker's output
 #   done/<id>                  written by `swarm done` once the result and check pass
 #   parked/<id>                a gate the task hit: the question for the user
-#   waves/<n>/                 one dir per started wave, made by mkdir so waves cannot overrun the budget
+#   waves/<n>                  one file per started wave, created exclusively so waves cannot overrun the budget
+#
+# Every lock and claim is an exclusive file create done by the shell itself (`set -C; : > file`), never
+# the exit status of an external mkdir: some coreutils (uutils) do not make mkdir exclusive under races.
+# Like any lock file this needs a local filesystem; a network share breaks it.
 #
 # A task file opens with `key: value` header lines, then a line that is exactly
 # `---`, then the brief. Keys: id, title, deps (space-separated ids), check
@@ -77,7 +82,7 @@
 #   provenance: no conflict                                     exit 0
 # Exit 2 if a merge is already in progress, git is older than 2.38, or <branch> is not usable.
 #
-# Not a cross-machine backlog: a shared network filesystem breaks mkdir
+# Not a cross-machine backlog: a shared network filesystem breaks exclusive create
 # atomicity. Claims never expire (the lead releases). Nothing here wakes or
 # schedules an agent.
 #
@@ -94,11 +99,16 @@ usage() { awk 'NR>1 && $0 !~ /^#/ {exit} NR>1 {sub(/^# ?/,""); print}' "$0"; }
 fail() { local rc="$1"; shift; echo "swarm: $*" >&2; exit "$rc"; }
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
-# Lock dirs this process holds are released on every way out, signals included.
+# excl <file>: create the file only if it does not exist, or fail. The shell opens it with
+# O_CREAT|O_EXCL (noclobber), so exactly one of any number of concurrent callers gets 0.
+# This is the only exclusivity primitive here: nothing relies on an external mkdir's exit status.
+excl() { ( set -C; : > "$1" ) 2>/dev/null; }
+
+# Lock files this process holds are released on every way out, signals included.
 LOCK_AGENT="" LOCK_COMP=""
 release_locks() {
-  [ -n "$LOCK_AGENT" ] && rmdir "$LOCK_AGENT" 2>/dev/null
-  [ -n "$LOCK_COMP" ] && rmdir "$LOCK_COMP" 2>/dev/null
+  [ -n "$LOCK_AGENT" ] && rm -f "$LOCK_AGENT" 2>/dev/null
+  [ -n "$LOCK_COMP" ] && rm -f "$LOCK_COMP" 2>/dev/null
   LOCK_AGENT="" LOCK_COMP=""
   return 0
 }
@@ -199,12 +209,15 @@ claimed_by() {
   printf '%s' "${a:-?}"
 }
 
+# has_claim <id>: the claim file exists (the dir alone may be a claimer that has not won yet).
+has_claim() { [ -f "$RUN/claims/$1/claim" ]; }
+
 # One state word per task: done > parked > claimed > open (missing = no such task).
 state_of() {
   if ! valid_name "$1" || [ ! -f "$RUN/tasks/$1.md" ]; then echo missing
   elif [ -e "$RUN/done/$1" ]; then echo "done"
   elif [ -e "$RUN/parked/$1" ]; then echo parked
-  elif [ -d "$RUN/claims/$1" ]; then echo claimed
+  elif has_claim "$1"; then echo claimed
   else echo open; fi
 }
 
@@ -256,11 +269,11 @@ max_waves() {
     }' "$RUN/TASK.md"
 }
 
-# The current wave is the highest numbered dir in waves/ (each made by mkdir).
+# The current wave is the highest numbered file in waves/ (each made by an exclusive create).
 cur_wave() {
   local d b w=0
   for d in "$RUN"/waves/*; do
-    [ -d "$d" ] || continue
+    [ -f "$d" ] || continue
     b="${d##*/}"
     case "$b" in ''|*[!0-9]*) continue;; esac
     b=$((10#$b))
@@ -377,8 +390,8 @@ cmd_claim() {
   # One lock per agent, held from the "already holding?" check through the claim,
   # so two concurrent claims by one agent cannot both pass the check. Task ids
   # cannot start with a dot, so this never collides with a claim dir.
-  mkdir "$RUN/claims/.agent-$agent" 2>/dev/null \
-    || fail 1 "another swarm claim by $agent is in progress (if none is, rmdir $RUN/claims/.agent-$agent)"
+  excl "$RUN/claims/.agent-$agent" \
+    || fail 1 "another swarm claim by $agent is in progress (if none is, rm $RUN/claims/.agent-$agent)"
   LOCK_AGENT="$RUN/claims/.agent-$agent"
   if h="$(holding "$agent")"; then
     fail 1 "$agent already holds $h — finish it (swarm done) or park it before claiming another"
@@ -423,10 +436,12 @@ cmd_claim() {
   fail 3 "nothing claimable — $why"
 }
 
-# try_claim <agent> <id>: mkdir is the lock; exactly one caller gets 0.
+# try_claim <agent> <id>: the exclusive create of claims/<id>/claim decides; exactly one caller gets 0.
+# (mkdir -p only makes the parent, and is allowed to "succeed" for every caller.)
 try_claim() {
   local cd="$RUN/claims/$2"
-  mkdir "$cd" 2>/dev/null || return 1
+  mkdir -p -- "$cd" 2>/dev/null
+  excl "$cd/claim" || return 1
   # A unique token per claim lets `done` tell this claim from a later one by the same agent.
   if ! printf '%s.%s.%s\n' "$$" "$RANDOM" "$(now)" | put "$cd/token" \
      || ! printf '%s\n' "$1" | put "$cd/agent"; then rm -rf "$cd"; return 1; fi
@@ -438,7 +453,7 @@ cmd_done() {
   valid_name "$id" && valid_name "$agent" && [ -z "$p3" ] || fail 2 "usage: swarm done <id> <agent> [--repo DIR]"
   need_run
   task_exists "$id" || fail 1 "no such task: $id"
-  [ -d "$RUN/claims/$id" ] || fail 1 "$id is not claimed (swarm claim $agent $id)"
+  has_claim "$id" || fail 1 "$id is not claimed (swarm claim $agent $id)"
   own="$(claimed_by "$id")"
   [ "$own" = "$agent" ] || fail 1 "$id is claimed by $own, not $agent"
   [ -e "$RUN/done/$id" ] && { echo "swarm: $id is already done"; return 0; }
@@ -457,7 +472,7 @@ cmd_done() {
   fi
   # Take the completion lock (park and release take the same one), then re-verify
   # everything the check could have changed. The trap releases it on any exit.
-  mkdir "$RUN/claims/$id/.completing" 2>/dev/null \
+  excl "$RUN/claims/$id/.completing" \
     || fail 1 "$id was released or is being completed, parked or released right now — claim it again"
   LOCK_COMP="$RUN/claims/$id/.completing"
   if [ -e "$RUN/done/$id" ] || [ -e "$RUN/parked/$id" ] \
@@ -478,9 +493,9 @@ cmd_park() {
   printf '%s' "$q" | grep -q '[^[:space:]]' || fail 2 "usage: swarm park <id> <agent> <question>  (the question cannot be blank)"
   need_run
   task_exists "$id" || fail 1 "no such task: $id"
-  [ -d "$RUN/claims/$id" ] || fail 1 "$id is not claimed (swarm claim $agent $id)"
+  has_claim "$id" || fail 1 "$id is not claimed (swarm claim $agent $id)"
   # The completion lock: a park cannot interleave with `swarm done` or `swarm release`.
-  mkdir "$RUN/claims/$id/.completing" 2>/dev/null \
+  excl "$RUN/claims/$id/.completing" \
     || fail 1 "$id is being completed or released right now — try again"
   LOCK_COMP="$RUN/claims/$id/.completing"
   [ -e "$RUN/done/$id" ] && fail 1 "$id is already done"
@@ -514,12 +529,12 @@ cmd_release() {
   need_run
   task_exists "$id" || fail 1 "no such task: $id"
   [ -e "$RUN/done/$id" ] && fail 1 "$id is already done"
-  if [ -d "$RUN/claims/$id" ]; then
+  if has_claim "$id"; then
     # The completion lock is shared with `swarm done` and `swarm park`: holding it
     # means no worker is mid-completion, and the claim dir is only removed while
     # it is held. (A worker killed inside that window leaves it held:
-    # rm -r claims/<id>/.completing.)
-    mkdir "$RUN/claims/$id/.completing" 2>/dev/null \
+    # rm claims/<id>/.completing.)
+    excl "$RUN/claims/$id/.completing" \
       || fail 1 "$id is being completed right now (claims/$id/.completing is held); try again"
     LOCK_COMP="$RUN/claims/$id/.completing"; held=1
     [ -e "$RUN/done/$id" ] && fail 1 "$id is already done"
@@ -547,7 +562,7 @@ cmd_wave() {
   max="$(max_waves)"
   [ -n "$max" ] || fail 2 "no 'Max waves: N' line in $RUN/TASK.md — set the budget before starting waves"
   mkdir -p -- "$RUN/waves" || fail 1 "cannot create $RUN/waves"
-  # Each wave is a dir made by mkdir: of two concurrent callers only one gets
+  # Each wave is a file created exclusively: of two concurrent callers only one gets
   # wave n, and the loser re-reads the count and hits the cap. Being refused at
   # the cap is what leaves waves/.spent, the marker `status` needs for "budget spent".
   while :; do
@@ -557,11 +572,11 @@ cmd_wave() {
       fail 4 "wave budget spent: wave $w of $max already started — stop and report"
     fi
     n=$((w+1))
-    if mkdir "$RUN/waves/$n" 2>/dev/null; then
+    if excl "$RUN/waves/$n"; then
       rm -f "$RUN/waves/.spent"
       echo "swarm $(basename "$RUN"): wave $n/$max"; return 0
     fi
-    [ -d "$RUN/waves/$n" ] || fail 1 "cannot create $RUN/waves/$n"
+    [ -e "$RUN/waves/$n" ] || fail 1 "cannot create $RUN/waves/$n"
   done
 }
 

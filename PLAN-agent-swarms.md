@@ -154,7 +154,8 @@ Bash 3.2-compatible (stock macOS), no `jq`, no network.
 TASK.md      the brief (lead), now with Budget and Stop when
 STATE.md     rolling summary (lead)
 tasks/<id>.md   one self-sufficient task per file (lead writes; nobody else)
-claims/<id>/    created by `mkdir`, atomic on a local filesystem; holds `agent`
+claims/<id>/    won by an exclusive create of `claim` (bash `set -C`, never an
+             external `mkdir`'s exit status); holds `agent` and `token`
 results/<id>.md the worker's output (the claiming worker writes it)
 done/<id>       marker written by `swarm done` once checks pass
 parked/<id>     a gate the task hit: the question for the user
@@ -181,7 +182,7 @@ or the cwd).
 **Run dir resolution:** `--run <dir>`, else `$SWARM_RUN`, else the cwd if it has `tasks/`.
 
 **Non-goals:** a cross-machine backlog (a shared network filesystem breaks
-`mkdir` atomicity; state it); lease expiry (the lead releases); waking or
+exclusive-create atomicity; state it); lease expiry (the lead releases); waking or
 scheduling anything; replacing a host's native task list where one works.
 
 **Host fit:** in-tool Claude/Codex/Cursor workers call `swarm claim` themselves
