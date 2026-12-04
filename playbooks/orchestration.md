@@ -75,6 +75,16 @@ vendors attack:
 4. Reconcile in the main thread. Surface disagreements to the user; never
    silently pick a winner.
 
+**Many tasks, or a run that has to outlast the turn: a swarm.** When the work
+splits into more independent tasks than a team has lenses — a migration, a
+sweep, a backlog of fixes — or has to keep going unattended, don't widen the
+team. Write the tasks to a backlog, let a few workers claim them in waves, and
+put the run under a goal with a budget. "Swarms" below is the protocol; it is
+plain files and one shim, so it works the same in every tool and with workers
+from any vendor. Where the host has its own fan-out runtime (Claude Code's
+dynamic workflows), that can run a wave's work, gate-free tasks only, since a
+headless run has nobody to answer a prompt.
+
 **Cost is why this is a ladder and not a default-everything.** Each rung
 multiplies tokens and wall time, and the compound shape adds a context dir, a
 summary, and a reconciliation pass on top. The ladder starts below the team: work
@@ -183,6 +193,66 @@ rather than assuming it is absent because you have not used it here.
 | Cursor (`agent`) | `/goal <objective>` where the build has it (gated rollout — check before promising it); the objective only — no status, no `clear`, Ctrl+C pauses it · `/loop [interval] <prompt>` as the bundled skill, prompt on the command line, no maintenance-prompt file | subagents, roles from `~/.cursor/agents/` (headless loading untested — inline the role for `agent -p`) | `agent -p` for headless one-shots · `&<message>` hands the work to a Cloud Agent · scheduled and event-triggered runs via Automations, set up from the Agents Window or cursor.com/automations rather than the CLI · `agent -w` for an isolated worktree |
 | Antigravity (`agy`) | check `agy --help`; do not assume one exists | subagents via `invoke_subagent`, roles from `~/.gemini/config/agents/` (project `.agents/agents/` also loads under `-p`) | `agy -p` for headless one-shots; `--output-format json` (or `stream-json`) reports `status` and `denied_actions` |
 
+## Swarms: a backlog that workers claim
+
+The lead writes tasks; workers claim one at a time, do it, and prove it done;
+the lead folds results and opens the next wave. The `swarm` shim (installed to
+`~/.local/bin/swarm`; `swarm --help` for the full usage) does the bookkeeping
+so the protocol doesn't depend on any host's task list.
+
+- **The run dir is the context dir.** `swarm init <slug>` creates
+  `~/.ai-context/<slug>/` with `TASK.md` (the brief, including **Budget** and
+  **Stop when**), `STATE.md`, and `tasks/ claims/ results/ done/ parked/`
+  beside the usual `agents/ artifacts/`. Set `SWARM_RUN` to it, or pass `--run`,
+  so every worker resolves the same dir.
+- **Every task file stands alone.** `swarm add <id> <title> [--deps "a b"]
+  [--check CMD]` takes the brief on stdin. A worker that reads only that file
+  and `TASK.md` must be able to do the task: the goal, the files it owns, what
+  done looks like. `check` is a command that exits 0 only when the task is
+  really done — a test, a lint, a grep — and it is what makes "done" a fact
+  rather than a claim. Only the lead writes `tasks/`.
+- **Claiming is atomic, not negotiated.** `swarm claim <agent>` takes the first
+  open task whose dependencies are done and prints its path; two workers can't
+  both win it. A worker writes only `results/<id>.md` for its task, then runs
+  `swarm done <id> <agent>`, which refuses an empty result or a failing check.
+  Claims work on one machine's local filesystem; a backlog shared over a network
+  mount is not supported.
+- **Pull where the worker can run a command, push where it can't.** In-tool
+  workers in Claude Code, Codex and Cursor call `swarm claim` themselves.
+  Headless `agy` can't under its allowlist, so the lead claims on its behalf and
+  names the task file in its prompt.
+- **A wave is one round of spawning.** The lead runs `swarm wave` (it refuses
+  once `Max waves:` in the brief is spent), spawns workers, waits for all of
+  them, folds every result into `STATE.md`, then decides whether the next wave
+  is needed. Re-check scope at each boundary: a wave that produced nothing new
+  is a stop condition, not a reason to try harder.
+- **Print the tally every turn.** `swarm status` prints one line —
+  `swarm <slug>: N tasks · d done · c claimed · p parked · o open (b blocked) ·
+  wave w/max`. Put it in your reply each turn: a goal's checker reads only the
+  conversation, so the tally is how it sees progress, and the done-condition can
+  name it ("`swarm status` shows every task done").
+- **A gate parks one task; the swarm keeps going.** A worker that reaches a
+  confirmation gate stops that task with `swarm park <id> <agent> "<question>"`
+  and moves on; its dependents wait, everything else proceeds. The lead brings
+  every parked question to the user in one batch (`swarm asks`) and never
+  answers one itself. Parking loosens no gate — it only stops one gate from
+  idling the whole run.
+- **Workers never schedule their own wake-ups.** No cron, no `/loop`, no
+  background respawn from inside a worker. The lead's goal is the only thing
+  that keeps the run going; a stuck claim is the lead's to `swarm release`.
+- **Review follows the resident rule.** Rounds continue while the brief's
+  done-condition is checkable and a round still finds defects inside it. A run
+  with no checkable done-condition gets one round, then the lead checks in.
+- **A merge conflict between two workers is the integrator's, under the
+  resident rule.** Both sides are agent commits, so it may be resolved if the
+  merged result passes the run's checks and nothing that passed on either side
+  now fails. Name the checks in the merge commit. If no check can prove it, or a
+  human's commit or edit is in a conflicting file, park it like any other gate.
+- **Done means checked in integration.** A task's `check` passing in the
+  worker's tree is necessary, not sufficient: the run is done when the checks
+  pass on the integrated result and `swarm status` shows nothing open, claimed,
+  or parked.
+
 ## Local models (behind `lm`)
 
 - **Local models are roster delegates too.** If `~/.ai/local-models` exists (one endpoint per line: `name|backend|base_url|model|tier[|tok/s]` — Ollama, llama.cpp, MLX, or a remote box, all speaking the same OpenAI-compatible API), the `lm` shim runs them: `lm -p "…"` (`--model`/`--tier` to pick; `lm list` for health). If the file or shim is absent, this machine has no local models — skip silently, and never install or start one to get some.
@@ -195,7 +265,7 @@ rather than assuming it is absent because you have not used it here.
 - **Centralized temporary context is the contract.** (A single one-shot delegation — e.g. one cross-vendor review — may skip the `TASK.md`/`STATE.md` ceremony, but still gets the dir: every delegate writes its full output to a file there, because stdout alone is lossy.) Before the first delegation, create a shared context dir — `~/.ai-context/<repo>-<task-slug>/` — write `TASK.md` (goal, constraints, key repo paths, acceptance criteria) and seed an empty `STATE.md`. Every delegate prompt must name that dir, open with "read `TASK.md` and `STATE.md` first," and close with "write your full results to `agents/<your-name>.md`."
 - **Layout & ownership:** `TASK.md` (the brief) · `STATE.md` (rolling summary — done, decided, remaining) · `agents/<name>.md` (one per delegate) · `artifacts/` (reports, patches, JSON from read-only delegates). **One writer per file:** the orchestrator owns `TASK.md`/`STATE.md`; each delegate writes only its own file. Fold results into `STATE.md` after each wave so later delegates inherit everything learned so far.
 - **stdout is a status line; files are the record.** Delegate output can truncate or interleave — durable detail belongs in the context dir. Grant sandboxed delegates write access to it the way their tool expects: `--add-dir` (Claude, Codex), the installed `write_file(~/.ai-context)` allow rule plus `--add-dir` (Antigravity — `--add-dir` alone does not grant writes), `--include-directories` (legacy Gemini CLI).
-- **Temporary means temporary.** The dir is scoped to one task: never commit it, don't treat it as memory (durable facts go to the memory store), and tell the user where it is — or clean it up — when the task ends.
+- **Temporary means temporary.** The dir is scoped to one task: never commit it, don't treat it as memory (durable facts go to the memory store), and tell the user where it is — or clean it up — when the task ends. Its `STATE.md` is the orchestrator's working summary for this machine. The resident rule's committed progress notes are a different thing: what a fresh session on another machine needs to resume lives in WIP commits and a notes file in the repo, not here.
 
 ## Isolation & sandboxing
 

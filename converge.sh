@@ -12,6 +12,9 @@
 # On a real conflict (or a dirty integration tree) it leaves integration at the
 # last clean commit, never guesses a resolution, and drops a
 # .converge-conflict-<branch> marker for you (or an integrator agent) to resolve.
+# An agent resolves one only when both sides are agent commits and the merged
+# result passes the project's checks with no regression (see the resident
+# "Resolve a conflict between agents" rule); anything else waits for a human.
 set -uo pipefail
 
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 \

@@ -38,6 +38,16 @@ concentrated in one file — coordination overhead then costs more than it buys.
 - **Three to five agents.** Three focused roles beat five scattered ones. Scale
   up only when the work genuinely splits further; token cost scales linearly
   with agents and coordination overhead scales worse.
+- **Lenses and workers are different counts.** Three to five is the number of
+  *lenses* on one question. A run that splits into many independent *tasks* —
+  a migration, a sweep, a backlog — doesn't widen the team: it writes the tasks
+  to a backlog and lets a few workers claim them in waves (the swarm protocol in
+  `~/.ai/orchestration.md`), or hands the fan-out to the host's own workflow
+  runtime where there is one. Host ceilings, for reference — Claude Code: 20
+  concurrent subagents per session (`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`), and
+  a dynamic workflow runs up to 16 agents at once and 1,000 per run, with a
+  `Large workflow` warning past 25 agents or 1.5M projected tokens. Your plan's
+  usage limit usually binds before any of these.
 - **Disjoint ownership is the rule that prevents lost work.** Two agents editing
   the same file overwrite each other. Name the files or area each agent owns in
   its spawn prompt. Give one agent — never several — the lockfiles, migrations,
@@ -120,6 +130,13 @@ fresh session, or another tool needs to pick the work up mid-flight.
   in prose.
 - **Verification plan** — the exact commands, and who runs them.
 - **Rollback plan** — how to revert safely, where the change is hard to undo.
+- **Budget** — the most it may spend before it stops: a pool or token cap, a
+  maximum number of waves, or both. A host's own counters don't hold this — a
+  goal's turn count resets on resume and the goal clears when credit runs out —
+  so the number lives here, in the file.
+- **Stop when** — the condition that ends the run early and reports instead:
+  the budget is spent, a wave produced nothing new, or every remaining task is
+  parked on a question for the user.
 
 Keep it current as the work moves. It is the source of truth for what "done"
 means, and an agent reporting against a stale brief is worse than one reporting
@@ -170,7 +187,10 @@ a lens on a product task.
   with **Status** (done, partial, or blocked) so a wrapper script can grep one
   line for the outcome.
 - None pins a `model`, so a role runs on whatever the session is running.
-- **How read-only each tool really is.** Codex enforces `sandbox_mode`. Cursor
+- **How read-only each tool really is.** Codex's docs say a custom agent's
+  `sandbox_mode` does not override the parent's configuration, so a read-only
+  role file may not make a Codex subagent read-only; until that is probed here,
+  rely on the parent turn's sandbox, not the role. Cursor
   has `readonly` (see the scope caveat above). Antigravity drops the file-write
   tools but keeps a shell. **Claude Code does not enforce it for the roles that
   carry Bash** (`refuter`, `security-reviewer`, `technical-architect`): it
@@ -192,28 +212,42 @@ a lens on a product task.
   subagents, which is a fine fallback: same parallelism, results just return to
   the lead instead of the agents talking to each other.
 - **Spawning:** call the Agent tool with a `name`; with teams enabled that
-  launches a teammate. Reference a role definition by its type to have the
-  teammate honor that definition's `tools` and `model` (its body is appended to
-  the teammate's prompt, not substituted for it). Note that a definition's
-  `skills` and `mcpServers` fields are ignored for teammates — those load from
-  project and user settings instead.
-- **Teammates message each other directly** by name and share a task list, so a
-  team can debate and converge without routing everything through the lead. This
-  is the capability Codex does not have.
-- **What the lead gets back is an idle notification, not the work.** A teammate
-  shares results by messaging the lead or updating the task list. Don't build a
-  flow that assumes a teammate's output arrives on completion.
+  launches a teammate — unless the call is a fork or passes `isolation`, which
+  launches an ordinary subagent even with teams on. Reference a role definition
+  by its type to have the teammate honor that definition's `tools` and `model`.
+  An in-process teammate gets the body appended to its default prompt; a
+  split-pane teammate uses the body in place of it. `skills` never applies to a
+  teammate, and `mcpServers` applies only to a split-pane one; the rest load
+  from project and user settings.
+- **Teammates message each other directly** by name, so a team can debate and
+  converge without routing everything through the lead. This is the capability
+  Codex does not have. **The shared task list needs the Task tools**, which are
+  on by default only for some models (check `tools-reference` for the current
+  list; `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` turns them on). Without them,
+  teammates coordinate by message only and nobody self-claims — use the `swarm`
+  backlog when the work needs claiming.
+- **The idle notification carries the teammate's final answer**, and a turn
+  that ended on an API error says so. Still have each teammate write its result
+  to a named file: the notification lives in the lead's context, and a file is
+  what a fresh session or another tool can pick up.
 - **The corollary worth knowing:** while teams are enabled, *any* subagent
   Claude names launches as a teammate — so a command that fans out subagents and
   waits on their returned results can stall. If a flow depends on collected
   subagent results, don't name the agents, or run it with the flag off.
 - **Limits:** no nested teams (teammates can't spawn teammates), one team per
-  session, no teammates in headless `-p` mode, teammates inherit the lead's
-  permission mode at spawn, and `/resume` does not restore in-process teammates.
+  session, no teammates in headless `-p` mode, and neither `/resume` nor
+  `/rewind` restores in-process teammates — so a team is the wrong substrate for
+  a run that has to survive a restart.
+- **Teammates inherit the lead's permission mode, bypass included.** A lead
+  started with `--dangerously-skip-permissions` hands every teammate bypass
+  mode, and a teammate under an `acceptEdits` or `auto` lead stays in that mode
+  even if switched to Manual. The full-bypass gate covers the lead for exactly
+  this reason.
 - **Steering:** teammates appear in the agent panel; select one and press Enter
   to read or message it. Ask a teammate to shut down by name when it's done.
-  Require plan approval for risky work — the teammate stays read-only until the
-  lead approves its plan.
+  Plan mode is not a review gate by default: Claude Code approves a teammate's
+  plan as soon as it arrives unless you switched that teammate's mode after
+  spawning it. For risky work, review the plan yourself in the teammate's view.
 
 ## Codex
 
@@ -233,9 +267,9 @@ a lens on a product task.
   So the debate patterns above have to be staged by the main thread: collect
   round one, feed the findings into a refuting round, then synthesize. Don't
   instruct Codex agents to "talk to each other" — they can't.
-- **Permissions inherit the parent turn**, so set the mode before delegating; an
-  individual agent can only be made *more* restrictive, via `sandbox_mode` in its
-  own file. In non-interactive runs, an action needing fresh approval fails and
+- **Permissions inherit the parent turn**, so set the mode before delegating.
+  Don't count on a role file's `sandbox_mode` to tighten one agent: Codex's
+  docs say it doesn't override the parent configuration (unprobed here). In non-interactive runs, an action needing fresh approval fails and
   surfaces the error back to the parent rather than prompting.
 - **Inspect and steer** with `/agent` in the CLI, or the background-agent panel
   in the IDE and desktop apps.

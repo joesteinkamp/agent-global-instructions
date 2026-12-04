@@ -419,6 +419,11 @@ if [ -f "$HOME/.local/bin/lm" ] && grep -q 'agent-global-instructions' "$HOME/.l
   pv_delete "$HOME/.local/bin/lm" uninstall lm shim \
     && [ "$PV_ACTION" = removed ] && echo "  removed $HOME/.local/bin/lm (local-model shim)"
 fi
+# And the swarm backlog shim, marker-checked the same way.
+if [ -f "$HOME/.local/bin/swarm" ] && grep -q 'agent-global-instructions' "$HOME/.local/bin/swarm" 2>/dev/null; then
+  pv_delete "$HOME/.local/bin/swarm" uninstall swarm shim \
+    && [ "$PV_ACTION" = removed ] && echo "  removed $HOME/.local/bin/swarm (swarm backlog shim)"
+fi
 # Same for the portable `timeout` shim (only ever installed where none existed).
 if [ -f "$HOME/.local/bin/timeout" ] && grep -q 'agent-global-instructions' "$HOME/.local/bin/timeout" 2>/dev/null; then
   rm -f "$HOME/.local/bin/timeout"

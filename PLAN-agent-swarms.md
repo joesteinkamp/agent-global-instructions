@@ -137,7 +137,7 @@ not teams.
 
 | # | Decision | Effect |
 |---|---|---|
-| 1 | Integrator: Joe asked for an explanation; **still open** | The `template.md:284` vs `:286` contradiction stays until he decides |
+| 1 | Integrator: **between B and C**: resolve a conflict when both sides are agent commits and the merged result passes the checks with no regression; a human in the mix, or no check that can prove it, stops | New resident rule "Resolve a conflict between agents only when you can prove no regression" (BEH-41); `converge.sh` still only flags, and the resolving agent applies the rule |
 | 2 | **Remove "One review round, then check in."** Multiple rounds are fine when the goal is clear | Replace with a rule that keeps a stopping condition: rounds continue while a checkable done-condition exists; with none, one round then check in |
 | 3 | **Build the self-organizing backlog here.** "This repo is for all computers in the world" | S2 comes back, built **portable**: plain files + a POSIX-ish shim, no dependence on Claude Code Task tools (likely off on current Opus) or on Hermes |
 | 4 | **Run `./install.sh`**: done 2026-12-04 at `02b7668` | 7 files updated, 0 user files replaced (`last-run.json`) |
