@@ -42,7 +42,7 @@ Steps:
      git diff --quiet && git diff --cached --quiet || { sleep "$INT"; continue; }
      for b in $(git for-each-ref --format='%(refname:short)' 'refs/heads/ai/*'); do
        git merge-base --is-ancestor "$b" HEAD 2>/dev/null && { rm -f ".converge-conflict-${b//\//-}"; continue; }
-       if git merge --no-edit "$b" >/dev/null 2>&1; then echo "merged $b"
+       if git merge --no-edit -m "Merge $b" -m "Agent: converge" "$b" >/dev/null 2>&1; then echo "merged $b"
        else echo "CONFLICT $b"; git merge --abort 2>/dev/null || true
             : > ".converge-conflict-${b//\//-}"; fi
      done; sleep "$INT"

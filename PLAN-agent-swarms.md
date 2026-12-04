@@ -198,6 +198,18 @@ All but one were accepted: the commit gate vs WIP commits ambiguity predates thi
 - Shim races (wave cap, done vs release, stale results), parser bugs, a hardlink dependency, CRLF headers, cycles: fixed in `swarm` with tests.
 - Stale text in `loop.md`, `skills/worktrees`, `skills/improve`, and the `converge.sh` marker leak: fixed.
 
+## Review round 3 (2026-12-04): same reviewer, on the round-2 fixes
+
+Verdict: refuted again, but narrower (`refuter-round3.md`). Round-1 findings 5 and 7 were fixed outright; the rest were partly fixed or regressed.
+- **The hand-written provenance check was wrong, reproduced in a scratch repo:** a plain `git log -- <file>` hides a merge the user resolved by hand (`--full-history` shows it), and an `Agent:` line inside a prose paragraph isn't a trailer. Replaced by `swarm provenance <branch>`, tested against real git fixtures, with agents committing via `--trailer`.
+- **`budget spent` fired when the final wave started.** It now needs an explicit refusal marker; a brief without `Max waves:` says `→ no budget`.
+- **Same-agent and done/release races, plus repeated-flag parsing:** fixed in the shim.
+- **agy output path, unattended `swarm done`:** documented. Review rounds are capped by the brief (default 3).
+- **Left as pre-existing, not this change:**
+  - `agent-teams.md` points at `orchestration.md` even when that playbook is toggled off.
+  - `AUTONOMY=balanced` drops the hooks-policy check for `/goal`.
+  - A run of blank lines in `examples/balanced-local.md`.
+
 ## Falsifier
 
 - The spawn audit shows past sessions almost never spawned or hit the 3–5

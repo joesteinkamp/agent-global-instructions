@@ -248,9 +248,9 @@ file.
 - **Review rounds run until a clear goal is met.** On a multi-phase build, keep
   fixing and re-reviewing while there is a stated, checkable done-condition and
   each round still finds defects inside it. Stop when a round finds nothing new
-  in scope, and say how many rounds ran; every round counts against the brief's
-  budget. With no checkable done-condition, fix what the first round finds and
-  check in before starting another. Hardening against findings outside the goal is scope growth,
+  in scope or the brief's review-round cap is reached (three if it names none),
+  and say how many rounds ran. With no checkable done-condition, fix what the
+  first round finds and check in before starting another. Hardening against findings outside the goal is scope growth,
   and "finish the whole task" doesn't cover it.
 - **Give every agent a disjoint scope and full context.** Name the files or area
   each one owns — two agents editing one file lose work — and put everything they
@@ -293,7 +293,7 @@ file.
 - **Converge continuously:** fold each `ai/*` branch into `integration` as it advances (a short-interval auto-merge loop); hot-reload then surfaces every agent's changes near-live. Liveness tracks commit cadence — commit WIP often. On a merge conflict, resolve it only under the next rule; otherwise stop and surface it.
 - **Reap an agent tree when its work is proven merged, not when the agent goes quiet.** A branch folded into `integration` is only safe to reap once `integration` itself has landed on the default branch — until then the tree stays. Then `git worktree remove ../<repo>-<agent>` and `git branch -d ai/<agent>`, neither forced. **The integration tree is never removed** — it's the primary checkout, and the dev server is watching it.
 - **Scope agents to disjoint areas** (feature / dir / route) so merges stay clean, and give one owner the lockfiles / migrations / generated files. When supported, a dedicated **integrator agent** can run the loop.
-- **Resolve a conflict between agents only when you can prove no regression.** Git can't tell my commits from an agent's (they share my identity), so agents mark theirs: every commit you make in a worktree or swarm carries an `Agent: <your name>` trailer. You may resolve a merge conflict when every commit since the merge base that touches a conflicting file carries that trailer and no conflicting file has an uncommitted edit; anything unmarked is mine. The merged result must then pass the project's checks, and nothing that passed on either side may fail after. Your merge commit carries the trailer too, and says what you resolved and which checks proved it. A conflict that touches my work, or one no check can vouch for, stops and comes to me.
+- **Resolve a conflict between agents only when you can prove no regression.** Git can't tell my commits from an agent's (they share my identity), so agents mark theirs: commit in a worktree or swarm with `git commit --trailer "Agent: <your name>"`. Before merging, run `swarm provenance <branch>` from the integration tree; you may resolve the conflict only when it reports agents only. An unmarked commit, or an uncommitted edit to a conflicting file, is mine. The merged result must then pass the project's checks, and nothing that passed on either side may fail after. Your merge commit carries the trailer too, and says what you resolved and which checks proved it. A conflict that touches my work, or one no check can vouch for, stops and comes to me.
 - **Another agent's uncommitted work is untouchable.** Never stage, commit, move, or delete files you didn't create, and never switch HEAD in a tree you don't own.
 - **Assume another agent may be mid-flight on the same task.** Two agents given the same brief produce two different good answers, not one merged one. When you find another agent's output covering your task, keep both and surface the difference — reconciling competing deliverables is my call, not yours.
 <!--/SECTION:parallel-worktrees-->

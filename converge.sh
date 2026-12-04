@@ -59,7 +59,9 @@ while true; do
     git rev-parse --verify --quiet "$b" >/dev/null 2>&1 || continue
     # Already merged (including a conflict someone resolved by hand): clear its marker.
     git merge-base --is-ancestor "$b" HEAD 2>/dev/null && { rm -f ".converge-conflict-${b//\//-}"; continue; }
-    if git merge --no-edit "$b" >/dev/null 2>&1; then
+    # The Agent: trailer marks this merge as agent work, so `swarm provenance`
+    # doesn't mistake an automatic merge for the user's.
+    if git merge --no-edit -m "Merge $b" -m "Agent: converge" "$b" >/dev/null 2>&1; then
       echo "$(date +%H:%M:%S)  merged  $b"
       rm -f ".converge-conflict-${b//\//-}"
     else

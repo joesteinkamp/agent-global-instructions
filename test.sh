@@ -2527,6 +2527,219 @@ printf 'x\n' | PATH="$SWT/nolink:$PATH" swm add k1 "K" --run "$SWK" >/dev/null 2
 { [ $rc -eq 0 ] && [ -s "$SWK/TASK.md" ] && [ $rc_a -eq 0 ] && [ -f "$SWK/tasks/k1.md" ] && [ $rc_d -eq 1 ]; } \
   && ok "swarm init and add need no hard links; a duplicate add still exits 1" \
   || bad "swarm init and add need no hard links (init=$rc add=$rc_a dup=$rc_d)"
+# ---- round 3: budget marker, locks, parser, seed ----
+SWB="$SWT/bs"; swm init bs --run "$SWB" >/dev/null 2>&1; export SWARM_RUN="$SWB"
+printf 'Max waves: 1\n' > "$SWB/TASK.md"; printf 'x\n' | swm add x1 "X" >/dev/null 2>&1
+swm wave >/dev/null 2>&1
+st_end() { swm status 2>&1 | sed 's/.*wave //'; }
+[ "$(st_end)" = "1/1 → running" ] \
+  && ok "swarm status: the wave that just reached Max waves is 'running', not 'budget spent'" \
+  || bad "swarm status: the wave that just reached Max waves is 'running' (got: $(st_end))"
+swm wave >/dev/null 2>&1; rc=$?
+{ [ $rc -eq 4 ] && [ -e "$SWB/waves/.spent" ] && [ "$(st_end)" = "1/1 → budget spent" ]; } \
+  && ok "swarm wave refused at the cap leaves waves/.spent, and only then status says 'budget spent'" \
+  || bad "swarm wave refused at the cap leaves waves/.spent (rc=$rc: $(st_end))"
+swm claim w1 >/dev/null 2>&1
+[ "$(st_end)" = "1/1 → running" ] \
+  && ok "swarm status: a claimed task in the last wave is 'running' even after the refused wave" \
+  || bad "swarm status: a claimed task in the last wave is 'running' (got: $(st_end))"
+# a lowered Max waves still counts (-ge); a raised one clears the verdict and the marker on the next wave
+SWB2="$SWT/bs2"; swm init bs2 --run "$SWB2" >/dev/null 2>&1; export SWARM_RUN="$SWB2"
+printf 'x\n' | swm add x1 "X" >/dev/null 2>&1
+swm wave >/dev/null 2>&1; swm wave >/dev/null 2>&1; swm wave >/dev/null 2>&1; swm wave >/dev/null 2>&1
+printf 'Max waves: 2\n' > "$SWB2/TASK.md"
+[ "$(st_end)" = "3/2 → budget spent" ] \
+  && ok "swarm status: a Max waves lowered below the current wave is still 'budget spent'" \
+  || bad "swarm status: a Max waves lowered below the current wave is still 'budget spent' (got: $(st_end))"
+printf 'Max waves: 5\n' > "$SWB2/TASK.md"
+[ "$(st_end)" = "3/5 → running" ] \
+  && ok "swarm status: raising Max waves above the current wave ends 'budget spent'" \
+  || bad "swarm status: raising Max waves above the current wave ends 'budget spent' (got: $(st_end))"
+swm wave >/dev/null 2>&1
+{ [ ! -e "$SWB2/waves/.spent" ] && [ "$(st_end)" = "4/5 → running" ]; } \
+  && ok "swarm wave clears waves/.spent when it starts a wave" \
+  || bad "swarm wave clears waves/.spent when it starts a wave"
+# no Max waves line: no wave can start, and status says so
+SWNB="$SWT/nobudget"; swm init nobudget --run "$SWNB" >/dev/null 2>&1; export SWARM_RUN="$SWNB"
+printf '# no budget here\n' > "$SWNB/TASK.md"; printf 'x\n' | swm add n1 "N" >/dev/null 2>&1
+[ "$(swm status 2>&1)" = "swarm nobudget: 1 tasks · 0 done · 0 claimed · 0 parked · 1 open (1 runnable, 0 gated) · wave 0/- → no budget" ] \
+  && ok "swarm status: no 'Max waves:' line with runnable work is 'no budget'" \
+  || bad "swarm status: no 'Max waves:' line with runnable work is 'no budget' (got: $(swm status 2>&1))"
+# waves/08 must not break the arithmetic (base 10)
+SWO="$SWT/octal"; swm init octal --run "$SWO" >/dev/null 2>&1; export SWARM_RUN="$SWO"
+printf 'Max waves: 20\n' > "$SWO/TASK.md"; mkdir -p "$SWO/waves/08"
+out="$(swm wave 2>&1)"
+[ "$out" = "swarm octal: wave 9/20" ] \
+  && ok "swarm wave reads a waves/08 dir as 8 (base 10), not an octal error" \
+  || bad "swarm wave reads a waves/08 dir as 8 (got: $out)"
+# seed text
+SWS2="$SWT/seed"; swm init seed --run "$SWS2" >/dev/null 2>&1
+{ grep -q 'parked on, or waiting behind, a question' "$SWS2/TASK.md" && grep -q '/goal condition' "$SWS2/TASK.md" \
+  && grep -q '^Max review rounds: 3$' "$SWS2/TASK.md"; } \
+  && ok "swarm init seeds Stop when (waiting behind, /goal copy note) and Max review rounds" \
+  || bad "swarm init seeds Stop when (waiting behind, /goal copy note) and Max review rounds"
+# add: whitespace title, repeated --deps add up, repeated --check refused, --repo not for add
+export SWARM_RUN="$SWR"
+printf 'x\n' | swm add ws1 "   " >/dev/null 2>&1; [ $? -eq 2 ] \
+  && ok "swarm add refuses a whitespace-only title (2)" || bad "swarm add refuses a whitespace-only title (2)"
+printf 'x\n' | swm add ra "Dep a" >/dev/null 2>&1; printf 'x\n' | swm add rb "Dep b" >/dev/null 2>&1
+printf 'x\n' | swm add rc "Needs both" --deps ra --deps rb >/dev/null 2>&1
+[ "$(sed -n 's/^deps: //p' "$SWR/tasks/rc.md")" = "ra rb" ] \
+  && ok "swarm add: repeated --deps add up instead of the last one winning" \
+  || bad "swarm add: repeated --deps add up (got: $(sed -n 's/^deps: //p' "$SWR/tasks/rc.md"))"
+printf 'x\n' | swm add rd "Two checks" --check true --check false >/dev/null 2>&1; rc=$?
+{ [ $rc -eq 2 ] && [ ! -e "$SWR/tasks/rd.md" ]; } \
+  && ok "swarm add: a repeated --check exits 2 and writes nothing" \
+  || bad "swarm add: a repeated --check exits 2 and writes nothing (rc=$rc)"
+printf 'x\n' | swm add re "Repo" --repo /tmp >/dev/null 2>&1; [ $? -eq 2 ] \
+  && ok "swarm: --repo is refused outside done and provenance (2)" || bad "swarm: --repo is refused outside done and provenance (2)"
+# the same agent cannot claim twice, even concurrently
+SWQ_BAD=""
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  SWQ="$SWT/same$i"; HOME="$SWH" bash "$SW" init "same$i" --run "$SWQ" >/dev/null 2>&1
+  for t in t1 t2 t3; do printf 'x\n' | HOME="$SWH" bash "$SW" add "$t" "T $t" --run "$SWQ" >/dev/null 2>&1; done
+  HOME="$SWH" bash "$SW" wave --run "$SWQ" >/dev/null 2>&1
+  for w in 1 2 3; do ( HOME="$SWH" bash "$SW" claim w1 --run "$SWQ" >/dev/null 2>&1; echo $? > "$SWQ/rc.$w" ) & done
+  wait
+  held="$(cat "$SWQ"/claims/*/agent 2>/dev/null | grep -c '^w1$')"
+  wins="$(cat "$SWQ"/rc.* | grep -c '^0$')"
+  { [ "$held" = 1 ] && [ "$wins" = 1 ] && [ -z "$(ls -A "$SWQ/claims" | grep '^\.agent-')" ]; } || SWQ_BAD="$SWQ_BAD $i(held=$held,wins=$wins)"
+done
+[ -z "$SWQ_BAD" ] && ok "swarm claim: three concurrent claims by one agent leave it holding exactly one task, no lock left (20 rounds)" \
+                  || bad "swarm claim: three concurrent claims by one agent leave it holding exactly one task:$SWQ_BAD"
+# done vs release + re-claim by the same agent while the check runs: the claim token catches it
+SWT2="$SWT/token"; swm init token --run "$SWT2" >/dev/null 2>&1
+export SWARM_RUN="$SWT2"
+printf 'x\n' | swm add k1 "K" --check "HOME='$SWH' bash '$SW' release k1 --run '$SWT2' >/dev/null 2>&1; HOME='$SWH' bash '$SW' claim w1 k1 --run '$SWT2' >/dev/null 2>&1; printf 'second result\n' > '$SWT2/results/k1.md'" >/dev/null 2>&1
+swm wave >/dev/null 2>&1; swm claim w1 k1 >/dev/null 2>&1; printf 'first result\n' > "$SWT2/results/k1.md"
+swm done k1 w1 >/dev/null 2>&1; rc=$?
+{ [ $rc -eq 1 ] && [ ! -e "$SWT2/done/k1" ] && [ ! -d "$SWT2/claims/k1/.completing" ]; } \
+  && ok "swarm done: a release and re-claim by the same agent during the check is refused (token), lock released" \
+  || bad "swarm done: a release and re-claim by the same agent during the check is refused (rc=$rc)"
+# done: ownership is checked before 'already done'; the owner can repeat it
+swm release k1 >/dev/null 2>&1; printf 'x\n' | swm add k2 "K2" >/dev/null 2>&1
+swm claim w2 k2 >/dev/null 2>&1; printf 'r\n' > "$SWT2/results/k2.md"; swm done k2 w2 >/dev/null 2>&1
+swm done k2 w3 >/dev/null 2>&1; rc=$?
+swm done k2 w2 >/dev/null 2>&1; rc_o=$?
+{ [ $rc -eq 1 ] && [ $rc_o -eq 0 ]; } \
+  && ok "swarm done on a finished task: another agent gets 1, the owner gets 0" \
+  || bad "swarm done on a finished task: another agent gets 1, the owner gets 0 (other=$rc owner=$rc_o)"
+# park takes the completion lock too
+printf 'x\n' | swm add k3 "K3" >/dev/null 2>&1; swm claim w3 k3 >/dev/null 2>&1
+mkdir "$SWT2/claims/k3/.completing"
+swm park k3 w3 "q?" >/dev/null 2>&1; rc=$?
+rmdir "$SWT2/claims/k3/.completing"
+swm park k3 w3 "q?" >/dev/null 2>&1; rc_ok=$?
+{ [ $rc -eq 1 ] && [ $rc_ok -eq 0 ] && [ ! -d "$SWT2/claims/k3/.completing" ]; } \
+  && ok "swarm park refuses while the completion lock is held, and releases it after" \
+  || bad "swarm park refuses while the completion lock is held (held=$rc free=$rc_ok)"
+# a parked marker on a task that is already done is ignored by asks and status
+printf 'agent: w2\nat: x\n---\nstale?\n' > "$SWT2/parked/k2"
+{ swm asks 2>&1 | grep -q 'stale' && bad "swarm asks ignores a parked marker on a done task" || ok "swarm asks ignores a parked marker on a done task"; }
+swm status 2>&1 | grep -q ' 1 parked ' \
+  && ok "swarm status counts a done task as done, not parked (and gates nothing on it)" \
+  || bad "swarm status counts a done task as done, not parked ($(swm status 2>&1))"
+rm -f "$SWT2/parked/k2"
+
+# ---- provenance: a real git fixture ----
+if { git --version >/dev/null 2>&1 && git merge-tree --write-tree HEAD HEAD >/dev/null 2>&1; }; then
+  gx() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com \
+         GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com git "$@"; }
+  # pv_fix <dir> [prose]: main = base + (ff-merged) ai/w2; ai/w3 branches from base. Both edit f.txt line 2.
+  pv_fix() {
+    mkdir -p "$1" && gx -C "$1" init -q && gx -C "$1" symbolic-ref HEAD refs/heads/main
+    printf 'l1\nl2\nl3\n' > "$1/f.txt"; printf 'g\n' > "$1/g.txt"; gx -C "$1" add . && gx -C "$1" commit -qm base
+    gx -C "$1" checkout -qb ai/w2 && printf 'l1\nw2\nl3\n' > "$1/f.txt" && gx -C "$1" commit -qam "w2 edit" --trailer "Agent: w2"
+    gx -C "$1" checkout -q main && gx -C "$1" checkout -qb ai/w3 && printf 'l1\nw3\nl3\n' > "$1/f.txt"
+    if [ "${2:-}" = prose ]; then
+      gx -C "$1" commit -qam "w3 edit" -m "Agent: w3 wrote this change and it is long
+more prose here" -m "Final words."
+    else gx -C "$1" commit -qam "w3 edit" --trailer "Agent: w3"; fi
+    gx -C "$1" checkout -q main && gx -C "$1" merge -q --ff-only ai/w2
+  }
+  pv() { HOME="$SWH" bash "$SW" provenance "$@" 2>&1; }
+  PVD="$SWT/pv-a"; pv_fix "$PVD"
+  out="$(pv ai/w3 --repo "$PVD")"; rc=$?
+  { [ $rc -eq 0 ] && printf '%s' "$out" | grep -q '^f.txt: agents only (2 commits)$' \
+    && printf '%s' "$out" | tail -1 | grep -qx 'provenance: agents only (1 files, 2 commits)'; } \
+    && ok "swarm provenance: an agent-only conflict reports agents only (0)" \
+    || bad "swarm provenance: an agent-only conflict reports agents only (rc=$rc: $out)"
+  { [ -z "$(gx -C "$PVD" status --porcelain)" ] && [ ! -e "$PVD/.git/MERGE_HEAD" ]; } \
+    && ok "swarm provenance starts no merge and leaves the work tree untouched" \
+    || bad "swarm provenance starts no merge and leaves the work tree untouched"
+  # (b) an unmarked human commit on one side
+  PVB="$SWT/pv-b"; pv_fix "$PVB"
+  gx -C "$PVB" checkout -q ai/w3 && printf 'l1\nhuman\nl3\n' > "$PVB/f.txt" && gx -C "$PVB" commit -qam "human tweak" && gx -C "$PVB" checkout -q main
+  out="$(pv ai/w3 --repo "$PVB")"; rc=$?
+  { [ $rc -eq 1 ] && printf '%s' "$out" | tail -1 | grep -Eq '^provenance: human work in f.txt \([0-9a-f]{7}\)$'; } \
+    && ok "swarm provenance: an unmarked commit on one side is human work (1), with its short hash" \
+    || bad "swarm provenance: an unmarked commit on one side is human work (rc=$rc: $out)"
+  # (c) a human TREESAME merge resolution on the integration side stays visible
+  PVC="$SWT/pv-c"; mkdir -p "$PVC"; gx -C "$PVC" init -q; gx -C "$PVC" symbolic-ref HEAD refs/heads/main
+  printf 'l1\nl2\nl3\n' > "$PVC/f.txt"; gx -C "$PVC" add . && gx -C "$PVC" commit -qm base
+  gx -C "$PVC" branch ai/w2; gx -C "$PVC" branch ai/w3
+  gx -C "$PVC" checkout -q ai/w2 && printf 'l1\nw2\nl3\n' > "$PVC/f.txt" && gx -C "$PVC" commit -qam "w2 edit" --trailer "Agent: w2"
+  gx -C "$PVC" checkout -q ai/w3 && printf 'l1\nw3\nl3\n' > "$PVC/f.txt" && gx -C "$PVC" commit -qam "w3 edit" --trailer "Agent: w3"
+  gx -C "$PVC" checkout -q main && printf 'l1\nmain\nl3\n' > "$PVC/f.txt" && gx -C "$PVC" commit -qam "main edit" --trailer "Agent: lead"
+  gx -C "$PVC" merge -q ai/w2 >/dev/null 2>&1; gx -C "$PVC" checkout -q --ours f.txt; gx -C "$PVC" add f.txt; gx -C "$PVC" commit -q --no-edit
+  [ -z "$(gx -C "$PVC" diff HEAD^1 HEAD --stat)" ] \
+    && ok "fixture: the merge resolution is TREESAME to the integration side (keep ours)" \
+    || bad "fixture: the merge resolution is TREESAME to the integration side"
+  out="$(pv ai/w3 --repo "$PVC")"; rc=$?
+  { [ $rc -eq 1 ] && printf '%s' "$out" | tail -1 | grep -q '^provenance: human work in f.txt'; } \
+    && ok "swarm provenance: an unmarked TREESAME merge resolution on the integration side is human work (1)" \
+    || bad "swarm provenance: an unmarked TREESAME merge resolution on the integration side is human work (rc=$rc: $out)"
+  # (d) uncommitted edit in the integration tree
+  PVE="$SWT/pv-d"; pv_fix "$PVE"; printf 'extra\n' >> "$PVE/f.txt"
+  out="$(pv ai/w3 --repo "$PVE")"; rc=$?
+  { [ $rc -eq 1 ] && printf '%s' "$out" | tail -1 | grep -qx 'provenance: human work in f.txt (uncommitted)'; } \
+    && ok "swarm provenance: an uncommitted edit to a conflicting file in the integration tree is human work (1)" \
+    || bad "swarm provenance: an uncommitted edit in the integration tree is human work (rc=$rc: $out)"
+  # (e) uncommitted edit in the side's worktree
+  PVF="$SWT/pv-e"; pv_fix "$PVF"; gx -C "$PVF" worktree add -q "$SWT/pv-e-w3" ai/w3
+  out="$(pv ai/w3 --repo "$PVF")"; rc=$?
+  [ $rc -eq 0 ] && ok "swarm provenance: a clean worktree for the side branch does not count against it (0)" \
+                || bad "swarm provenance: a clean worktree for the side branch does not count against it (rc=$rc: $out)"
+  printf 'wip\n' >> "$SWT/pv-e-w3/f.txt"
+  out="$(pv ai/w3 --repo "$PVF")"; rc=$?
+  { [ $rc -eq 1 ] && printf '%s' "$out" | tail -1 | grep -qx 'provenance: human work in f.txt (uncommitted)'; } \
+    && ok "swarm provenance: an uncommitted edit in the side branch's worktree is human work (1)" \
+    || bad "swarm provenance: an uncommitted edit in the side branch's worktree is human work (rc=$rc: $out)"
+  # (f) no conflict
+  PVG="$SWT/pv-f"; pv_fix "$PVG"
+  gx -C "$PVG" checkout -q -b ai/w4 "$(gx -C "$PVG" merge-base main ai/w3)" && printf 'g2\n' > "$PVG/g.txt" && gx -C "$PVG" commit -qam "w4" --trailer "Agent: w4" && gx -C "$PVG" checkout -q main
+  out="$(pv ai/w4 --repo "$PVG")"; rc=$?
+  { [ $rc -eq 0 ] && [ "$out" = "provenance: no conflict" ]; } \
+    && ok "swarm provenance: no conflict says so (0)" || bad "swarm provenance: no conflict says so (rc=$rc: $out)"
+  # (g) a merge in progress
+  PVH="$SWT/pv-g"; pv_fix "$PVH"; gx -C "$PVH" merge -q ai/w3 >/dev/null 2>&1
+  out="$(pv ai/w3 --repo "$PVH")"; rc=$?
+  { [ $rc -eq 2 ] && printf '%s' "$out" | grep -q 'merge is in progress'; } \
+    && ok "swarm provenance refuses (2) when a merge is already in progress" \
+    || bad "swarm provenance refuses (2) when a merge is already in progress (rc=$rc: $out)"
+  # (h) 'Agent:' in a prose paragraph is not a trailer
+  PVI="$SWT/pv-h"; pv_fix "$PVI" prose
+  out="$(pv ai/w3 --repo "$PVI")"; rc=$?
+  { [ $rc -eq 1 ] && printf '%s' "$out" | tail -1 | grep -q '^provenance: human work in f.txt'; } \
+    && ok "swarm provenance: an 'Agent:' line outside the final paragraph is not a trailer (1)" \
+    || bad "swarm provenance: an 'Agent:' line outside the final paragraph is not a trailer (rc=$rc: $out)"
+  # usage and bad input
+  pv ai/nope --repo "$PVD" >/dev/null; rc=$?; pv -x --repo "$PVD" >/dev/null; rc_o=$?; pv >/dev/null; rc_n=$?
+  pv ai/w3 --repo "$SWT/not-a-dir" >/dev/null; rc_d=$?
+  { [ $rc -eq 2 ] && [ $rc_o -eq 2 ] && [ $rc_n -eq 2 ] && [ $rc_d -eq 2 ]; } \
+    && ok "swarm provenance: an unknown branch, an option-like name, no branch or a bad --repo all exit 2" \
+    || bad "swarm provenance usage errors (nope=$rc opt=$rc_o none=$rc_n repo=$rc_d)"
+else
+  echo "  (skipped swarm provenance tests — git with merge-tree --write-tree (>= 2.38) not available)"
+fi
+grep -q 'Bash(swarm provenance:\*)' "$DIR/settings-permissions.snippet.json" \
+  && ok "the Claude allowlist pre-approves swarm provenance (git reads only)" \
+  || bad "the Claude allowlist pre-approves swarm provenance (git reads only)"
+grep -q 'Bash(swarm done' "$DIR/settings-permissions.snippet.json" \
+  && bad "the Claude allowlist must not pre-approve swarm done (it runs the task's check)" \
+  || ok "the Claude allowlist does not pre-approve swarm done (it runs the task's check)"
+unset SWARM_RUN
+
 # parser and run-dir resolution
 unset SWARM_RUN
 ( cd "$SWT" && swm status >/dev/null 2>&1 ); [ $? -eq 2 ] \

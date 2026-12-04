@@ -221,15 +221,24 @@ so the protocol doesn't depend on any host's task list.
   both win it, and a worker holds one claim at a time. A worker writes only
   `results/<id>.md` for its task, then runs `swarm done <id> <agent>`, which
   refuses an empty result or a failing check. In a swarm that file is the
-  delegate's output, so it stands in for `agents/<name>.md`. Every commit a
-  worker makes carries an `Agent: <name>` trailer (see the conflict rule below).
+  delegate's output, so it stands in for `agents/<name>.md`. Give each
+  concurrent worker its own name (`w1`, `w2`, `agy-1`), never a bare CLI name,
+  since a name holds one claim at a time. Every commit a worker makes uses
+  `git commit --trailer "Agent: <name>"`: written any other way, git may not
+  read it as a trailer (see the conflict rule below).
   Claims work on one machine's local filesystem; a backlog shared over a network
   mount is not supported.
 - **Pull where the worker can run a command, push where it can't.** In-tool
   workers in Claude Code, Codex and Cursor call `swarm claim` themselves.
   Headless `agy` can't under its allowlist, so the lead runs `swarm claim`,
   `swarm done` and `swarm park` on its behalf, names the task file in its
-  prompt, and tells it to write `results/<id>.md` and nothing else.
+  prompt, and gives it `results/<id>.md` as its one output path, in the headless
+  rules below in place of `agents/<name>.md`. It can't write the repo or commit,
+  so give it read-only tasks only.
+- **Unattended, `swarm done` needs an approver.** It stays behind a permission
+  prompt because it runs the task's check. In Claude Code, run an unattended
+  swarm in auto mode, or have the lead run each check itself (as a plain shell
+  command the guard hooks can see) and call `swarm done` from the main thread.
 - **A wave is one round of spawning.** The lead runs `swarm wave` (it refuses
   once `Max waves:` in the brief is spent, and no task can be claimed before the
   first one), spawns workers, waits for all of
@@ -239,12 +248,13 @@ so the protocol doesn't depend on any host's task list.
 - **Print the tally every turn, and let its verdict end the goal.** `swarm
   status` prints one line ending in a verdict: `→ running`, `→ done`,
   `→ waiting on user` (nothing runnable; every remaining task waits on a parked
-  question), `→ budget spent`, `→ stuck` (a dependency that can't resolve), or
-  `→ empty`. Put it in your reply each turn. A goal's checker reads only the
+  question), `→ budget spent` (the lead's `swarm wave` was refused at the cap),
+  `→ stuck` (a dependency that can't resolve), `→ no budget` (the brief has no
+  `Max waves:` line), or `→ empty`. Put it in your reply each turn. A goal's checker reads only the
   conversation and never opens `TASK.md`, so write the stop conditions into the
   goal itself, against that verdict: "`swarm status` ends `→ done` and the
-  checks pass in integration, or it ends `→ waiting on user`, `→ budget spent` or
-  `→ stuck` and the lead has reported why." Without the second half, a run that
+  checks pass in integration, or it ends `→ waiting on user`, `→ budget spent`,
+  `→ stuck` or `→ no budget` and the lead has reported why." Without the second half, a run that
   stops correctly reads to the checker as a run that isn't finished.
 - **`Max waves:` is the only cap the shim enforces.** A pool or token cap in the
   brief is the lead's to watch: check spend at each wave boundary and stop
@@ -259,21 +269,23 @@ so the protocol doesn't depend on any host's task list.
   background respawn from inside a worker. The lead's goal is the only thing
   that keeps the run going; a stuck claim is the lead's to `swarm release`.
 - **Review follows the resident rule.** Rounds continue while the brief's
-  done-condition is checkable and a round still finds defects inside it. A run
-  with no checkable done-condition gets one round, then the lead checks in.
+  done-condition is checkable and a round still finds defects inside it, up to
+  `Max review rounds:` in the brief. Review rounds don't consume waves, so the
+  lead counts them. A run with no checkable done-condition gets one round, then
+  the lead checks in.
 - **A merge conflict between two workers is the integrator's, under the
-  resident rule.** Check provenance with git, not judgement: list the commits
-  since the merge base that touch each conflicting file
-  (`git log --format='%h %(trailers:key=Agent,valueonly)' <base>..<side> --
-  <file>`, both sides) and confirm every one names an agent, then confirm
-  `git status --porcelain` shows no uncommitted edit to those files. Resolve
-  only if the merged result passes the run's checks and nothing that passed on
-  either side now fails; name the checks in the merge commit and give it the
-  trailer too. An unmarked commit is the user's: park it like any other gate.
+  resident rule.** Check provenance with `swarm provenance <branch>` from the
+  integration tree, before starting the merge. It finds the conflicting files,
+  reads every commit on both sides that touches them (with `--full-history`, so
+  a merge the user resolved by hand isn't simplified away), and checks for
+  uncommitted edits in this tree and in the branch's worktree. Exit 0 means
+  agents only. Resolve only then, and only if the merged result passes the run's
+  checks with nothing that passed on either side now failing; name the checks in
+  the merge commit and give it the trailer too. Anything else is the user's:
+  park it like any other gate.
 - **Done means checked in integration.** A task's `check` passing in the
   worker's tree is necessary, not sufficient: the run is done when the checks
-  pass on the integrated result and `swarm status` shows nothing open, claimed,
-  or parked.
+  pass on the integrated result and `swarm status` ends `→ done`.
 
 ## Local models (behind `lm`)
 
@@ -295,7 +307,7 @@ so the protocol doesn't depend on any host's task list.
 - **Sandbox, don't bypass — and scope the writes.** Run each delegate in its tool's sandboxed autonomous mode with write access limited to what it owns: an editing delegate gets its worktree + the context dir; a reviewer gets the context dir as its **only** writable root — simplest is to run it with the context dir as its workspace (e.g. `codex exec --skip-git-repo-check --sandbox workspace-write --cd <ctx-dir>`) so the repo stays read-only to it. Two vendors need more than that, both found by smoke test on 2026-10-10:
   - **`agy`:** launched **from the repo**: `cd <repo> && agy --model <slug> --add-dir <ctx-dir> --disable-slash-commands --output-format json -p "…"`, with `-p` last, then check the log's `denied_actions` (see the auto-denied gotcha above). **Add every directory outside the repo that the brief names**, one `--add-dir <dir>` each (read-only, since writes still need an allow rule), or cut the reference from the brief. A read outside the repo and the added dirs is denied, and one denial ends the run. Run in the default mode, **never `--mode accept-edits`**: that mode let agy write a file into the repo (probe, 2026-10-12). In default mode, agy can read the repo, and it writes only where an allow rule lets it. The installer's `write_file(<$HOME>/.ai-context)` rule (from `install-settings.sh antigravity`) is what lets it write its report, and a write into the repo is still denied. Each of those was verified by probe on 2026-10-12.
     - **Pass the working directory in the prompt.** Agy may still start shell commands in the context dir, where `git log` fails with `fatal: not a git repository`.
-    - **Open the prompt with its headless rules.** A **single** denied call discards agy's **entire** output, and the process still exits 0, and Gemini Flash wanders off-task, e.g. into `find`, which isn't allowlisted. So put this at the top of every agy prompt: "Read files with your file-view tool only. The only shell commands you may run are git log/show/diff/status/blame/ls-files, ls, cat, head, tail, wc, grep: no cd, pipes, redirection, find, mkdir, or sed. Write only with your file-write tool, only to `<ctx-dir>/agents/<name>.md`."
+    - **Open the prompt with its headless rules.** A **single** denied call discards agy's **entire** output, and the process still exits 0, and Gemini Flash wanders off-task, e.g. into `find`, which isn't allowlisted. So put this at the top of every agy prompt: "Read files with your file-view tool only. The only shell commands you may run are git log/show/diff/status/blame/ls-files, ls, cat, head, tail, wc, grep: no cd, pipes, redirection, find, mkdir, or sed. Write only with your file-write tool, only to `<ctx-dir>/agents/<name>.md`." (For a swarm task, that path is `<ctx-dir>/results/<id>.md` instead.)
     - **`--disable-slash-commands`:** without it, pasted text containing `/goal` was expanded as a slash command (2026-10-11).
   - **Cursor (`agent`):** `agent -p --model <slug> --trust --workspace <ctx-dir> --add-dir <repo> --output-format text "…"`, launched from the context dir. **Always pass `--model` explicitly.** Use the slug the routing file's *Model tiers* table gives for the tier you need. Use `auto` only when the routing file's `agent` account note says the plan is free, or when it hasn't been generated yet. Without `--model`, the CLI uses the default from `~/.cursor/cli-config.json`, and on a free plan a named default (e.g. `claude-opus-5-5`) fails with `Named models unavailable` (seen 2026-10-12). Verified 2026-10-12: in this form it reads the repo and writes its output file, and a write into the repo was refused. When you do run `auto`, it reports itself as Composer, Cursor's own model. That's unverified, so treat `auto` as an **unknown family**: a useful extra drafting voice, never the review that counts. **Never make the repo its workspace:** run that way it wrote three stray files into the primary checkout. On a host where `--sandbox enabled` fails (above), nothing enforces read-only, so the repo stays clean only because the prompt says so. Tell it to create no other files, and check `git status` on the repo after it returns. Never launch a delegate with full-bypass flags (`--dangerously-skip-permissions`, `--dangerously-bypass-approvals-and-sandbox`, `--yolo`) unless the user explicitly says so.
 - **The user's gates still apply.** Delegates inherit every confirmation gate from the resident instructions (external sends, spending, destructive actions); never delegate an action you'd need the user's approval to take yourself.

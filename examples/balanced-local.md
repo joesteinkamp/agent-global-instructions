@@ -132,9 +132,9 @@ file.
 - **Review rounds run until a clear goal is met.** On a multi-phase build, keep
   fixing and re-reviewing while there is a stated, checkable done-condition and
   each round still finds defects inside it. Stop when a round finds nothing new
-  in scope, and say how many rounds ran; every round counts against the brief's
-  budget. With no checkable done-condition, fix what the first round finds and
-  check in before starting another. Hardening against findings outside the goal is scope growth,
+  in scope or the brief's review-round cap is reached (three if it names none),
+  and say how many rounds ran. With no checkable done-condition, fix what the
+  first round finds and check in before starting another. Hardening against findings outside the goal is scope growth,
   and "finish the whole task" doesn't cover it.
 - **Give every agent a disjoint scope and full context.** Name the files or area
   each one owns — two agents editing one file lose work — and put everything they
