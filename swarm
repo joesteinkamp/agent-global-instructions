@@ -15,43 +15,56 @@
 #   results/<id>.md            the claiming worker's output
 #   done/<id>                  written by `swarm done` once the result and check pass
 #   parked/<id>                a gate the task hit: the question for the user
-#   wave                       the current wave number — the lead's
+#   waves/<n>/                 one dir per started wave, made by mkdir so waves cannot overrun the budget
 #
 # A task file opens with `key: value` header lines, then a line that is exactly
 # `---`, then the brief. Keys: id, title, deps (space-separated ids), check
 # (optional shell command that must exit 0 for the task to count as done; run
 # from --repo or the cwd). A check is the lead's code, run with the worker's
 # permissions: never put a command in one that you would not run yourself.
+# `add` refuses a dep that is not already a task, so a dependency cycle cannot
+# be written, and refuses an empty brief.
 #
 # Names (ids, agents, slugs) are letters, digits, . _ - only, never starting
 # with . or -. "First open task" means the first in `tasks/*.md` byte order, so
-# zero-pad ids you want claimed in sequence (t01, t02, ... t10).
+# zero-pad ids you want claimed in sequence (t01, t02, ... t10). An agent holds
+# one active (unparked, not done) claim at a time.
 #
 # Usage:
 #   swarm init <slug>                      create the run dir, seed TASK.md if missing; print the path
 #   swarm add <id> <title> [--deps "a b"] [--check CMD]
 #                                          lead: write tasks/<id>.md, body from stdin
+#   swarm wave                             lead: start the next wave; refuses past `Max waves:`
 #   swarm claim <agent> [<id>]             claim the first open task whose deps are done (or the
-#                                          named one); print its path
+#                                          named one); print its path. Needs a started wave.
 #   swarm done <id> <agent> [--repo DIR]   needs your claim, a non-empty results/<id>.md, and a
 #                                          passing check; writes done/<id>
 #   swarm park <id> <agent> <question>     record a gate; the task and its dependents stop
 #   swarm asks                             every parked question, in one batch
-#   swarm release <id>                     lead: free a stuck claim; also clears a park on it
-#   swarm wave                             lead: start the next wave; refuses past `Max waves:`
-#   swarm status                           one tally line for a /goal checker
+#   swarm release <id>                     lead: free a stuck claim (also clears a park on it); the
+#                                          old result is moved aside to results/<id>.md.released-<time>
+#   swarm status                           one tally line, ending in a verdict, for a /goal checker
 #
+# Options (anywhere, until a bare `--` ends them): --run <dir>, --repo <dir>, -h/--help.
 # Run dir resolution: --run <dir>, else $SWARM_RUN, else the cwd if it has tasks/.
 # (`init` creates ~/.ai-context/<slug>/, or --run <dir> if given.)
+#
+# Status line: swarm <slug>: N tasks · d done · c claimed · p parked · o open
+#   (r runnable, g gated) · wave w/max → <verdict>
+# gated = transitively blocked on a parked task. Verdict, first match wins:
+#   empty (no tasks) · done (all done) · budget spent (wave = max, nothing claimed,
+#   runnable tasks remain) · waiting on user (nothing claimed or runnable, p > 0) ·
+#   stuck (nothing claimed or runnable, nothing parked: a dependency is missing) · running
 #
 # Not a cross-machine backlog: a shared network filesystem breaks mkdir
 # atomicity. Claims never expire (the lead releases). Nothing here wakes or
 # schedules an agent.
 #
-# Exit codes: 0 ok · 1 refused (task exists, no such task, claim is not yours,
-#   task parked) · 2 usage or no run dir · 3 nothing claimable (the reason is
-#   on stderr) · 4 wave budget spent · 5 completion refused (no result, or the
-#   check failed)
+# Exit codes: 0 ok · 1 refused (task exists, no such task or dep, claim is not
+#   yours, task parked, agent already holds a claim, completion in progress) ·
+#   2 usage or no run dir · 3 nothing claimable (the reason is on stderr) ·
+#   4 wave budget spent, or no wave started yet · 5 completion refused (no
+#   result, or the check failed)
 set -uo pipefail
 LC_ALL=C; export LC_ALL
 
@@ -74,6 +87,17 @@ put() {
   rm -f "$t"; return 1
 }
 
+# create_new <src> <dest>: copy src to dest only if dest does not exist. Uses
+# noclobber (O_CREAT|O_EXCL), which needs no hard-link support. 0 created,
+# 1 dest already exists, 2 could not write.
+create_new() {
+  local rc
+  ( set -C; cat "$1" > "$2" ) 2>/dev/null; rc=$?
+  [ "$rc" -eq 0 ] && { chmod 0644 "$2" 2>/dev/null; return 0; }
+  [ -e "$2" ] && return 1
+  return 2
+}
+
 # ---- args -------------------------------------------------------------------
 [ $# -gt 0 ] || { usage >&2; exit 2; }
 cmd="$1"; shift
@@ -83,25 +107,25 @@ case "$cmd" in
   *) fail 2 "unknown command: $cmd (see swarm --help)";;
 esac
 
-f_run="" f_repo="" f_deps="" f_check="" f_check_set=""
+f_run="" f_repo="" f_deps="" f_check="" endopts=""
 n=0 p1="" p2="" p3=""
 while [ $# -gt 0 ]; do
-  # After `park <id> <agent>` everything is the question, flags included.
-  if [ "$cmd" = park ] && [ "$n" -ge 2 ]; then
-    p3="${p3:+$p3 }$1"; n=$((n+1)); shift; continue
+  if [ -z "$endopts" ]; then
+    case "$1" in
+      --)      endopts=1; shift; continue;;
+      -h|--help) usage; exit 0;;
+      --run)   [ $# -ge 2 ] && [ -n "$2" ] || fail 2 "--run needs a directory"; f_run="$2"; shift 2; continue;;
+      --repo)  [ $# -ge 2 ] && [ -n "$2" ] || fail 2 "--repo needs a directory"; f_repo="$2"; shift 2; continue;;
+      --deps)  [ "$cmd" = add ] || fail 2 "--deps is only for add"
+               [ $# -ge 2 ] || fail 2 "--deps needs a value"; f_deps="$2"; shift 2; continue;;
+      --check) [ "$cmd" = add ] || fail 2 "--check is only for add"
+               [ $# -ge 2 ] && [ -n "$2" ] || fail 2 "--check needs a command"; f_check="$2"; shift 2; continue;;
+      -?*)     fail 2 "unknown option: $1 (see swarm --help; a bare -- ends options)";;
+    esac
   fi
-  case "$1" in
-    --run)   [ $# -ge 2 ] || fail 2 "--run needs a directory"; f_run="$2"; shift 2;;
-    --repo)  [ $# -ge 2 ] || fail 2 "--repo needs a directory"; f_repo="$2"; shift 2;;
-    --deps)  [ $# -ge 2 ] || fail 2 "--deps needs a value"; f_deps="$2"; shift 2;;
-    --check) [ $# -ge 2 ] || fail 2 "--check needs a command"; f_check="$2"; f_check_set=1; shift 2;;
-    -h|--help) usage; exit 0;;
-    --*) fail 2 "unknown option: $1 (see swarm --help)";;
-    *)
-      n=$((n+1))
-      case "$n" in 1) p1="$1";; 2) p2="$1";; *) p3="${p3:+$p3 }$1";; esac
-      shift;;
-  esac
+  n=$((n+1))
+  case "$n" in 1) p1="$1";; 2) p2="$1";; *) p3="${p3:+$p3 }$1";; esac
+  shift
 done
 
 RUN=""
@@ -112,19 +136,20 @@ need_run() {  # resolve and normalise the run dir, or exit 2
     else fail 2 "no run dir: pass --run <dir>, set SWARM_RUN, or cd into one that has tasks/ (swarm init <slug> makes one)"; fi
   fi
   [ -d "$r" ] || fail 2 "run dir not found: $r (swarm init <slug> makes one)"
-  RUN="$(cd "$r" && pwd)" || fail 2 "cannot enter run dir: $r"
+  RUN="$(cd -- "$r" && pwd)" || fail 2 "cannot enter run dir: $r"
 }
 
 # ---- task reads -------------------------------------------------------------
 # hdr <task file> <key>: value of the first `key:` line in the header (up to a
-# line that is exactly ---). Split on the FIRST colon, so a check command may
-# contain colons itself.
+# line that is exactly ---; a CR before the newline is ignored). Split on the
+# FIRST colon, so a check command may contain colons itself.
 hdr() {
   awk -v k="$2" '
+    { sub(/\r$/, "") }
     $0 == "---" { exit }
     { i = index($0, ":")
       if (i > 0 && substr($0, 1, i - 1) == k) {
-        v = substr($0, i + 1); sub(/^[ \t]+/, "", v); sub(/[ \t\r]+$/, "", v)
+        v = substr($0, i + 1); sub(/^[ \t]+/, "", v); sub(/[ \t]+$/, "", v)
         print v; exit } }' "$1"
 }
 
@@ -168,6 +193,7 @@ dependents() {
     for f in "$RUN"/tasks/*.md; do
       [ -e "$f" ] || continue
       t="${f##*/}"; t="${t%.md}"
+      valid_name "$t" || continue
       case "$seen" in *" $t "*) continue;; esac
       [ -e "$RUN/done/$t" ] && continue
       set -f; IFS=' '
@@ -181,27 +207,52 @@ dependents() {
   printf '%s' "$seen"
 }
 
-max_waves() {  # the first integer after the colon on the `Max waves:` line of TASK.md; empty if none
+# max_waves: the first integer after the colon on a line whose KEY is "Max
+# waves" (markdown wrapping like **Max waves:** or "- Max waves:" is fine).
+# Prose that merely mentions max waves does not match. Empty if there is none.
+max_waves() {
   [ -f "$RUN/TASK.md" ] || return 0
-  grep -i -m1 'max waves' "$RUN/TASK.md" 2>/dev/null \
-    | sed -n 's/^[^:]*:[^0-9]*\([0-9][0-9]*\).*/\1/p'
+  awk '
+    { sub(/\r$/, ""); l = tolower($0) }
+    l ~ /^[ \t>*_#-]*max waves[ \t*_]*:/ {
+      sub(/^[^:]*:/, "")
+      if (match($0, /[0-9]+/)) { print substr($0, RSTART, RLENGTH); exit }
+    }' "$RUN/TASK.md"
 }
 
+# The current wave is the highest numbered dir in waves/ (each made by mkdir).
 cur_wave() {
-  local w=0
-  [ -f "$RUN/wave" ] && IFS= read -r w < "$RUN/wave"
-  case "$w" in ''|*[!0-9]*) w=0;; esac
+  local d b w=0
+  for d in "$RUN"/waves/*; do
+    [ -d "$d" ] || continue
+    b="${d##*/}"
+    case "$b" in ''|*[!0-9]*) continue;; esac
+    [ "$b" -gt "$w" ] && w="$b"
+  done
   printf '%s' "$w"
+}
+
+# holding <agent>: print the id of an active (not parked, not done) claim this agent holds; 0 if any.
+holding() {
+  local d id
+  for d in "$RUN"/claims/*; do
+    [ -d "$d" ] || continue
+    id="${d##*/}"
+    [ "$(state_of "$id")" = claimed ] || continue
+    [ "$(claimed_by "$id")" = "$1" ] && { printf '%s' "$id"; return 0; }
+  done
+  return 1
 }
 
 # ---- commands ---------------------------------------------------------------
 cmd_init() {
   local slug="$p1" dir sub seed
-  valid_name "$slug" || fail 2 "usage: swarm init <slug>  (slug: letters, digits, . _ - only)"
+  valid_name "$slug" && [ -z "$p2" ] || fail 2 "usage: swarm init <slug>  (slug: letters, digits, . _ - only)"
   dir="${f_run:-$HOME/.ai-context/$slug}"
-  for sub in tasks claims results "done" parked agents artifacts; do
-    mkdir -p "$dir/$sub" || fail 1 "cannot create $dir/$sub"
+  for sub in tasks claims results "done" parked waves agents artifacts; do
+    mkdir -p -- "$dir/$sub" || fail 1 "cannot create $dir/$sub"
   done
+  dir="$(cd -- "$dir" && pwd)" || fail 1 "cannot enter $dir"
   if [ ! -e "$dir/TASK.md" ]; then
     seed="$(mktemp "$dir/.swarm.XXXXXX")" || fail 1 "cannot write in $dir"
     cat > "$seed" <<EOF
@@ -222,53 +273,71 @@ Pool or token cap: (set one, or say none)
 ## Acceptance
 - (testable criteria, no vague language)
 EOF
-    # ln refuses to overwrite, so a concurrent init cannot clobber a brief.
-    ln "$seed" "$dir/TASK.md" 2>/dev/null; rm -f "$seed"
+    # Exclusive create: a concurrent init cannot clobber a brief. 1 = someone else won.
+    create_new "$seed" "$dir/TASK.md"; rm -f "$seed"
+    [ -e "$dir/TASK.md" ] || fail 1 "could not create $dir/TASK.md"
   fi
-  (cd "$dir" && pwd)
+  echo "$dir"
 }
 
 cmd_add() {
-  local id="$p1" title="$p2" d oldifs="$IFS" tmp dest
+  local id="$p1" title="$p2" d oldifs="$IFS" tmp body dest rc
   valid_name "$id" || fail 2 "usage: swarm add <id> <title> [--deps \"a b\"] [--check CMD]  (id: letters, digits, . _ - only)"
   [ -n "$p3" ] && title="$title $p3"
   [ -n "$title" ] || fail 2 "add needs a title"
   case "$title$f_deps$f_check" in *'
 '*) fail 2 "title, --deps and --check must be one line each";; esac
-  [ -z "$f_check_set" ] || [ -n "$f_check" ] || fail 2 "--check needs a command"
-  set -f; IFS=' ,'
+  f_deps="$(printf '%s' "$f_deps" | tr ',' ' ')"
+  set -f; IFS=' '
   for d in $f_deps; do
     IFS="$oldifs"; set +f
     valid_name "$d" || fail 2 "bad dep id: $d"
     [ "$d" != "$id" ] || fail 2 "task $id cannot depend on itself"
-    set -f; IFS=' ,'
+    set -f; IFS=' '
   done
   IFS="$oldifs"; set +f
-  [ -t 0 ] && fail 2 "the brief is read from stdin: pipe it in (or use </dev/null for none)"
+  [ -t 0 ] && fail 2 "the brief is read from stdin: pipe it in"
   need_run
-  mkdir -p "$RUN/tasks" || fail 1 "cannot create $RUN/tasks"
-  dest="$RUN/tasks/$id.md"
-  tmp="$(mktemp "$RUN/tasks/.swarm.XXXXXX")" || fail 1 "cannot write in $RUN/tasks"
+  mkdir -p -- "$RUN/tasks" || fail 1 "cannot create $RUN/tasks"
+  set -f; IFS=' '
+  for d in $f_deps; do
+    IFS="$oldifs"; set +f
+    [ -f "$RUN/tasks/$d.md" ] || fail 1 "dep $d is not a task yet — add it first (deps must already exist, which also rules out cycles)"
+    set -f; IFS=' '
+  done
+  IFS="$oldifs"; set +f
+  body="$(mktemp "$RUN/tasks/.swarm.XXXXXX")" || fail 1 "cannot write in $RUN/tasks"
+  cat > "$body" || { rm -f "$body"; fail 1 "could not read the brief"; }
+  grep -q '[^[:space:]]' "$body" || { rm -f "$body"; fail 2 "the brief (stdin) is empty — a task must stand alone"; }
+  tmp="$(mktemp "$RUN/tasks/.swarm.XXXXXX")" || { rm -f "$body"; fail 1 "cannot write in $RUN/tasks"; }
   {
     printf 'id: %s\ntitle: %s\n' "$id" "$title"
-    [ -n "$f_deps" ] && printf 'deps: %s\n' "$(printf '%s' "$f_deps" | tr ',' ' ')"
+    [ -n "$f_deps" ] && printf 'deps: %s\n' "$f_deps"
     [ -n "$f_check" ] && printf 'check: %s\n' "$f_check"
     printf -- '---\n'
-    cat
-  } > "$tmp" || { rm -f "$tmp"; fail 1 "could not write the task"; }
-  chmod 0644 "$tmp"
-  # ln refuses to overwrite: atomic "create only if absent".
-  if ln "$tmp" "$dest" 2>/dev/null; then rm -f "$tmp"; echo "$dest"
-  else rm -f "$tmp"; fail 1 "task already exists: $id"; fi
+    cat "$body"
+  } > "$tmp" || { rm -f "$body" "$tmp"; fail 1 "could not write the task"; }
+  dest="$RUN/tasks/$id.md"
+  create_new "$tmp" "$dest"; rc=$?
+  rm -f "$body" "$tmp"
+  case "$rc" in
+    0) echo "$dest";;
+    1) fail 1 "task already exists: $id";;
+    *) fail 1 "could not write $dest";;
+  esac
 }
 
 cmd_claim() {
-  local agent="$p1" want="$p2" f id s why u cd
+  local agent="$p1" want="$p2" f id s why u h
   local ndone=0 nparked=0 nclaimed=0 nblocked=0 total=0 detail=""
   valid_name "$agent" || fail 2 "usage: swarm claim <agent> [<id>]  (agent: letters, digits, . _ - only)"
   [ -z "$p3" ] || fail 2 "usage: swarm claim <agent> [<id>]"
   need_run
-  mkdir -p "$RUN/claims" || fail 1 "cannot create $RUN/claims"
+  [ "$(cur_wave)" -ge 1 ] || fail 4 "no wave has started — the lead runs 'swarm wave' before anyone claims"
+  mkdir -p -- "$RUN/claims" || fail 1 "cannot create $RUN/claims"
+  if h="$(holding "$agent")"; then
+    fail 1 "$agent already holds $h — finish it (swarm done) or park it before claiming another"
+  fi
 
   if [ -n "$want" ]; then
     valid_name "$want" || fail 2 "bad task id: $want"
@@ -286,6 +355,7 @@ cmd_claim() {
   for f in "$RUN"/tasks/*.md; do
     [ -e "$f" ] || continue
     id="${f##*/}"; id="${id%.md}"
+    valid_name "$id" || continue
     total=$((total+1))
     s="$(state_of "$id")"
     case "$s" in
@@ -317,7 +387,7 @@ try_claim() {
 }
 
 cmd_done() {
-  local id="$p1" agent="$p2" check repo own
+  local id="$p1" agent="$p2" check repo own lock
   valid_name "$id" && valid_name "$agent" && [ -z "$p3" ] || fail 2 "usage: swarm done <id> <agent> [--repo DIR]"
   need_run
   task_exists "$id" || fail 1 "no such task: $id"
@@ -332,38 +402,50 @@ cmd_done() {
   if [ -n "$check" ]; then
     repo="${f_repo:-.}"
     [ -d "$repo" ] || fail 2 "--repo is not a directory: $repo"
-    ( cd "$repo" && sh -c "$check" ) < /dev/null >&2 \
+    ( cd -- "$repo" && sh -c "$check" ) < /dev/null >&2 \
       || fail 5 "check failed for $id: $check"
   fi
-  mkdir -p "$RUN/done" || fail 1 "cannot create $RUN/done"
-  printf 'agent: %s\nat: %s\n' "$agent" "$(now)" | put "$RUN/done/$id" || fail 1 "could not write done/$id"
+  # The check can run long and the lead may have released the claim meanwhile.
+  # Take the completion lock (release takes the same one), then re-verify.
+  lock="$RUN/claims/$id/.completing"
+  mkdir "$lock" 2>/dev/null \
+    || fail 1 "$id was released or is being completed or released right now — claim it again"
+  if [ -e "$RUN/done/$id" ] || [ -e "$RUN/parked/$id" ] || [ "$(claimed_by "$id")" != "$agent" ]; then
+    rmdir "$lock" 2>/dev/null
+    fail 1 "$id changed hands while its check ran — it is no longer yours to complete"
+  fi
+  mkdir -p -- "$RUN/done" || { rmdir "$lock" 2>/dev/null; fail 1 "cannot create $RUN/done"; }
+  printf 'agent: %s\nat: %s\n' "$agent" "$(now)" | put "$RUN/done/$id" \
+    || { rmdir "$lock" 2>/dev/null; fail 1 "could not write done/$id"; }
   echo "swarm: $id done"
 }
 
 cmd_park() {
   local id="$p1" agent="$p2" q="$p3"
-  valid_name "$id" && valid_name "$agent" && [ -n "$q" ] || fail 2 "usage: swarm park <id> <agent> <question>"
+  valid_name "$id" && valid_name "$agent" || fail 2 "usage: swarm park <id> <agent> <question>"
+  q="$(printf '%s' "$q" | tr '\n\r\t' '   ')"
+  printf '%s' "$q" | grep -q '[^[:space:]]' || fail 2 "usage: swarm park <id> <agent> <question>  (the question cannot be blank)"
   need_run
   task_exists "$id" || fail 1 "no such task: $id"
   [ -e "$RUN/done/$id" ] && fail 1 "$id is already done"
   [ -e "$RUN/parked/$id" ] && fail 1 "$id is already parked"
   [ -d "$RUN/claims/$id" ] || fail 1 "$id is not claimed (swarm claim $agent $id)"
   [ "$(claimed_by "$id")" = "$agent" ] || fail 1 "$id is claimed by $(claimed_by "$id"), not $agent"
-  mkdir -p "$RUN/parked" || fail 1 "cannot create $RUN/parked"
+  mkdir -p -- "$RUN/parked" || fail 1 "cannot create $RUN/parked"
   printf 'agent: %s\nat: %s\n---\n%s\n' "$agent" "$(now)" "$q" | put "$RUN/parked/$id" || fail 1 "could not write parked/$id"
   echo "swarm: $id parked"
 }
 
 cmd_asks() {
   local f id any="" dep
+  [ -z "$p1" ] || fail 2 "usage: swarm asks"
   need_run
   for f in "$RUN"/parked/*; do
     [ -f "$f" ] || continue
     id="${f##*/}"
-    case "$id" in .*) continue;; esac
     task_exists "$id" || continue
     any=1
-    printf '[%s] (%s) %s\n' "$id" "$(hdr "$f" agent)" "$(sed '1,/^---$/d' "$f")"
+    printf '[%s] (%s) %s\n' "$id" "$(hdr "$f" agent)" "$(sed '1,/^---/d' "$f" | tr -d '\r')"
     dep="$(dependents "$id")"
     [ -n "$dep" ] && printf '    blocks: %s\n' "$dep"
   done
@@ -371,12 +453,28 @@ cmd_asks() {
 }
 
 cmd_release() {
-  local id="$p1"
+  local id="$p1" lock stamp r
   valid_name "$id" && [ -z "$p2" ] || fail 2 "usage: swarm release <id>"
   need_run
   task_exists "$id" || fail 1 "no such task: $id"
   [ -e "$RUN/done/$id" ] && fail 1 "$id is already done"
+  lock="$RUN/claims/$id/.completing"
+  if [ -d "$RUN/claims/$id" ]; then
+    # The completion lock is shared with `swarm done`: holding it means no
+    # worker is mid-completion. If it is already held, refuse. (A worker that
+    # died inside that window leaves it held: rm -r claims/<id>/.completing.)
+    mkdir "$lock" 2>/dev/null \
+      || fail 1 "$id is being completed right now (claims/$id/.completing is held); try again"
+    if [ -e "$RUN/done/$id" ]; then rmdir "$lock" 2>/dev/null; fail 1 "$id is already done"; fi
+  fi
   if [ -d "$RUN/claims/$id" ] || [ -e "$RUN/parked/$id" ]; then
+    # A stale result must never satisfy the next claimer's `swarm done`.
+    r="$RUN/results/$id.md"
+    if [ -e "$r" ]; then
+      stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+      [ -e "$r.released-$stamp" ] && stamp="$stamp-$$"
+      mv -f "$r" "$r.released-$stamp" || { rmdir "$lock" 2>/dev/null; fail 1 "could not move results/$id.md aside"; }
+    fi
     rm -rf "$RUN/claims/$id"; rm -f "$RUN/parked/$id"
     echo "swarm: $id released (open again)"
   else
@@ -385,34 +483,61 @@ cmd_release() {
 }
 
 cmd_wave() {
-  local max w
+  local max w n
+  [ -z "$p1" ] || fail 2 "usage: swarm wave"
   need_run
   max="$(max_waves)"
   [ -n "$max" ] || fail 2 "no 'Max waves: N' line in $RUN/TASK.md — set the budget before starting waves"
-  w="$(cur_wave)"
-  [ "$w" -lt "$max" ] || fail 4 "wave budget spent: wave $w of $max already started — stop and report"
-  w=$((w+1))
-  printf '%s\n' "$w" | put "$RUN/wave" || fail 1 "could not write the wave counter"
-  echo "swarm $(basename "$RUN"): wave $w/$max"
+  mkdir -p -- "$RUN/waves" || fail 1 "cannot create $RUN/waves"
+  # Each wave is a dir made by mkdir: of two concurrent callers only one gets
+  # wave n, and the loser re-reads the count and hits the cap.
+  while :; do
+    w="$(cur_wave)"
+    [ "$w" -lt "$max" ] || fail 4 "wave budget spent: wave $w of $max already started — stop and report"
+    n=$((w+1))
+    if mkdir "$RUN/waves/$n" 2>/dev/null; then
+      echo "swarm $(basename "$RUN"): wave $n/$max"; return 0
+    fi
+    [ -d "$RUN/waves/$n" ] || fail 1 "cannot create $RUN/waves/$n"
+  done
 }
 
 cmd_status() {
-  local f id s total=0 d=0 c=0 p=0 o=0 b=0 max
+  local f id s total=0 d=0 c=0 p=0 o=0 r=0 g=0 max w verdict gated="" pid x
+  [ -z "$p1" ] || fail 2 "usage: swarm status"
   need_run
+  # gated: open tasks that wait, directly or not, on a parked task.
+  for f in "$RUN"/parked/*; do
+    [ -f "$f" ] || continue
+    pid="${f##*/}"; task_exists "$pid" || continue
+    for x in $(dependents "$pid"); do
+      case " $gated " in *" $x "*) ;; *) gated="$gated $x";; esac
+    done
+  done
   for f in "$RUN"/tasks/*.md; do
     [ -e "$f" ] || continue
     id="${f##*/}"; id="${id%.md}"
+    valid_name "$id" || continue
     total=$((total+1))
     case "$(state_of "$id")" in
       done)    d=$((d+1));;
       parked)  p=$((p+1));;
       claimed) c=$((c+1));;
-      *)       o=$((o+1)); if unmet "$id" >/dev/null; then b=$((b+1)); fi;;
+      *)       o=$((o+1))
+               if ! unmet "$id" >/dev/null; then r=$((r+1))
+               else case " $gated " in *" $id "*) g=$((g+1));; esac
+               fi;;
     esac
   done
-  max="$(max_waves)"; max="${max:--}"
-  printf 'swarm %s: %s tasks · %s done · %s claimed · %s parked · %s open (%s blocked) · wave %s/%s\n' \
-    "$(basename "$RUN")" "$total" "$d" "$c" "$p" "$o" "$b" "$(cur_wave)" "$max"
+  max="$(max_waves)"; w="$(cur_wave)"
+  if   [ "$total" -eq 0 ]; then verdict="empty"
+  elif [ "$d" -eq "$total" ]; then verdict="done"
+  elif [ -n "$max" ] && [ "$w" -eq "$max" ] && [ "$c" -eq 0 ] && [ "$r" -gt 0 ]; then verdict="budget spent"
+  elif [ "$c" -eq 0 ] && [ "$r" -eq 0 ] && [ "$p" -gt 0 ]; then verdict="waiting on user"
+  elif [ "$c" -eq 0 ] && [ "$r" -eq 0 ]; then verdict="stuck"
+  else verdict="running"; fi
+  printf 'swarm %s: %s tasks · %s done · %s claimed · %s parked · %s open (%s runnable, %s gated) · wave %s/%s → %s\n' \
+    "$(basename "$RUN")" "$total" "$d" "$c" "$p" "$o" "$r" "$g" "$w" "${max:--}" "$verdict"
 }
 
 case "$cmd" in

@@ -203,34 +203,52 @@ so the protocol doesn't depend on any host's task list.
 - **The run dir is the context dir.** `swarm init <slug>` creates
   `~/.ai-context/<slug>/` with `TASK.md` (the brief, including **Budget** and
   **Stop when**), `STATE.md`, and `tasks/ claims/ results/ done/ parked/`
-  beside the usual `agents/ artifacts/`. Set `SWARM_RUN` to it, or pass `--run`,
-  so every worker resolves the same dir.
+  beside the usual `agents/ artifacts/`. Pass `--run <dir>` on every call (a
+  `SWARM_RUN=… swarm …` prefix also works, but defeats permission rules that
+  match the command's start), so every worker resolves the same dir.
 - **Every task file stands alone.** `swarm add <id> <title> [--deps "a b"]
   [--check CMD]` takes the brief on stdin. A worker that reads only that file
   and `TASK.md` must be able to do the task: the goal, the files it owns, what
   done looks like. `check` is a command that exits 0 only when the task is
   really done — a test, a lint, a grep — and it is what makes "done" a fact
-  rather than a claim. Only the lead writes `tasks/`.
+  rather than a claim. Only the lead writes `tasks/`, and every dependency must
+  already exist when a task is added, so the graph can't hold a cycle. A check
+  is the lead's own code: `swarm done` runs it inside the shim, where the guard
+  hooks can't see it, so never put a command in one you wouldn't run yourself.
+  That is also why `swarm done` keeps its permission prompt.
 - **Claiming is atomic, not negotiated.** `swarm claim <agent>` takes the first
   open task whose dependencies are done and prints its path; two workers can't
-  both win it. A worker writes only `results/<id>.md` for its task, then runs
-  `swarm done <id> <agent>`, which refuses an empty result or a failing check.
+  both win it, and a worker holds one claim at a time. A worker writes only
+  `results/<id>.md` for its task, then runs `swarm done <id> <agent>`, which
+  refuses an empty result or a failing check. In a swarm that file is the
+  delegate's output, so it stands in for `agents/<name>.md`. Every commit a
+  worker makes carries an `Agent: <name>` trailer (see the conflict rule below).
   Claims work on one machine's local filesystem; a backlog shared over a network
   mount is not supported.
 - **Pull where the worker can run a command, push where it can't.** In-tool
   workers in Claude Code, Codex and Cursor call `swarm claim` themselves.
-  Headless `agy` can't under its allowlist, so the lead claims on its behalf and
-  names the task file in its prompt.
+  Headless `agy` can't under its allowlist, so the lead runs `swarm claim`,
+  `swarm done` and `swarm park` on its behalf, names the task file in its
+  prompt, and tells it to write `results/<id>.md` and nothing else.
 - **A wave is one round of spawning.** The lead runs `swarm wave` (it refuses
-  once `Max waves:` in the brief is spent), spawns workers, waits for all of
+  once `Max waves:` in the brief is spent, and no task can be claimed before the
+  first one), spawns workers, waits for all of
   them, folds every result into `STATE.md`, then decides whether the next wave
   is needed. Re-check scope at each boundary: a wave that produced nothing new
   is a stop condition, not a reason to try harder.
-- **Print the tally every turn.** `swarm status` prints one line —
-  `swarm <slug>: N tasks · d done · c claimed · p parked · o open (b blocked) ·
-  wave w/max`. Put it in your reply each turn: a goal's checker reads only the
-  conversation, so the tally is how it sees progress, and the done-condition can
-  name it ("`swarm status` shows every task done").
+- **Print the tally every turn, and let its verdict end the goal.** `swarm
+  status` prints one line ending in a verdict: `→ running`, `→ done`,
+  `→ waiting on user` (nothing runnable; every remaining task waits on a parked
+  question), `→ budget spent`, `→ stuck` (a dependency that can't resolve), or
+  `→ empty`. Put it in your reply each turn. A goal's checker reads only the
+  conversation and never opens `TASK.md`, so write the stop conditions into the
+  goal itself, against that verdict: "`swarm status` ends `→ done` and the
+  checks pass in integration, or it ends `→ waiting on user`, `→ budget spent` or
+  `→ stuck` and the lead has reported why." Without the second half, a run that
+  stops correctly reads to the checker as a run that isn't finished.
+- **`Max waves:` is the only cap the shim enforces.** A pool or token cap in the
+  brief is the lead's to watch: check spend at each wave boundary and stop
+  there.
 - **A gate parks one task; the swarm keeps going.** A worker that reaches a
   confirmation gate stops that task with `swarm park <id> <agent> "<question>"`
   and moves on; its dependents wait, everything else proceeds. The lead brings
@@ -244,10 +262,14 @@ so the protocol doesn't depend on any host's task list.
   done-condition is checkable and a round still finds defects inside it. A run
   with no checkable done-condition gets one round, then the lead checks in.
 - **A merge conflict between two workers is the integrator's, under the
-  resident rule.** Both sides are agent commits, so it may be resolved if the
-  merged result passes the run's checks and nothing that passed on either side
-  now fails. Name the checks in the merge commit. If no check can prove it, or a
-  human's commit or edit is in a conflicting file, park it like any other gate.
+  resident rule.** Check provenance with git, not judgement: list the commits
+  since the merge base that touch each conflicting file
+  (`git log --format='%h %(trailers:key=Agent,valueonly)' <base>..<side> --
+  <file>`, both sides) and confirm every one names an agent, then confirm
+  `git status --porcelain` shows no uncommitted edit to those files. Resolve
+  only if the merged result passes the run's checks and nothing that passed on
+  either side now fails; name the checks in the merge commit and give it the
+  trailer too. An unmarked commit is the user's: park it like any other gate.
 - **Done means checked in integration.** A task's `check` passing in the
   worker's tree is necessary, not sufficient: the run is done when the checks
   pass on the integrated result and `swarm status` shows nothing open, claimed,

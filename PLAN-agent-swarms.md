@@ -1,6 +1,6 @@
 # Plan — instructions that drive agent swarms
 
-Status: **brainstorm** (2026-12-01). Branch `ai/claude-swarms`.
+Status: **built, in review** (brainstorm 2026-12-01; built 2026-12-04). Branch `ai/claude-swarms`.
 
 ## The ask
 
@@ -176,7 +176,7 @@ or the cwd).
 | `swarm asks` | every parked question, in one batch | 0 |
 | `swarm release <id>` | lead frees a stuck claim | 0 |
 | `swarm wave` | lead starts a wave; refuses past `Max waves:` in `TASK.md` | 0; 4 budget spent |
-| `swarm status` | **one tally line** for the `/goal` checker: `swarm <slug>: N tasks · d done · c claimed · p parked · o open (b blocked) · wave w/max` | 0 |
+| `swarm status` | **one tally line** for the `/goal` checker: `swarm <slug>: N tasks · d done · c claimed · p parked · o open (r runnable, g gated) · wave w/max → <verdict>` (verdict: empty, done, budget spent, waiting on user, stuck, running) | 0 |
 
 **Run dir resolution:** `--run <dir>`, else `$SWARM_RUN`, else the cwd if it has `tasks/`.
 
@@ -186,7 +186,17 @@ scheduling anything; replacing a host's native task list where one works.
 
 **Host fit:** in-tool Claude/Codex/Cursor workers call `swarm claim` themselves
 (pull). Headless `agy` can't run it under its allowlist, so the lead claims on
-its behalf (push). Permission snippets gain `Bash(swarm:*)` where a host needs it.
+its behalf (push). The Claude permission snippet allows only the subcommands that run no task content; `swarm done` keeps its prompt.
+
+## Review round 2 (2026-12-04): cross-vendor refuter, Gemini 4 Carbon via agy
+
+Verdict: refuted, 9 findings (`~/.ai-context/aigi-swarms-review/agents/refuter.md`).
+All but one were accepted: the commit gate vs WIP commits ambiguity predates this change and is left alone.
+- Agent provenance: git can't tell the user's commits from an agent's. Fixed with an `Agent:` trailer that integrators check.
+- The goal checker can't read `Stop when`. `swarm status` now ends in a verdict, and the goal condition names the verdicts.
+- Push flow for `agy`, permission prompts, and checks running out of the guard hooks' sight: protocol rewritten, `swarm done` stays prompted.
+- Shim races (wave cap, done vs release, stale results), parser bugs, a hardlink dependency, CRLF headers, cycles: fixed in `swarm` with tests.
+- Stale text in `loop.md`, `skills/worktrees`, `skills/improve`, and the `converge.sh` marker leak: fixed.
 
 ## Falsifier
 

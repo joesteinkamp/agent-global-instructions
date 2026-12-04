@@ -130,13 +130,15 @@ fresh session, or another tool needs to pick the work up mid-flight.
   in prose.
 - **Verification plan** — the exact commands, and who runs them.
 - **Rollback plan** — how to revert safely, where the change is hard to undo.
-- **Budget** — the most it may spend before it stops: a pool or token cap, a
-  maximum number of waves, or both. A host's own counters don't hold this — a
+- **Budget** — the most it may spend before it stops: a maximum number of
+  waves (a `Max waves: N` line, which `swarm` enforces and requires), plus a
+  pool or token cap where it matters, which the lead checks at each wave. A host's own counters don't hold this — a
   goal's turn count resets on resume and the goal clears when credit runs out —
   so the number lives here, in the file.
 - **Stop when** — the condition that ends the run early and reports instead:
   the budget is spent, a wave produced nothing new, or every remaining task is
-  parked on a question for the user.
+  parked on, or waiting behind, a question for the user. Copy these into the
+  goal's condition too: the goal's checker can't read this file.
 
 Keep it current as the work moves. It is the source of truth for what "done"
 means, and an agent reporting against a stale brief is worse than one reporting

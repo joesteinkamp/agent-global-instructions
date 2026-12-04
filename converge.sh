@@ -57,7 +57,8 @@ while true; do
   for b in "${BRANCHES[@]:-}"; do
     [ -n "$b" ] || continue
     git rev-parse --verify --quiet "$b" >/dev/null 2>&1 || continue
-    git merge-base --is-ancestor "$b" HEAD 2>/dev/null && continue   # already merged
+    # Already merged (including a conflict someone resolved by hand): clear its marker.
+    git merge-base --is-ancestor "$b" HEAD 2>/dev/null && { rm -f ".converge-conflict-${b//\//-}"; continue; }
     if git merge --no-edit "$b" >/dev/null 2>&1; then
       echo "$(date +%H:%M:%S)  merged  $b"
       rm -f ".converge-conflict-${b//\//-}"

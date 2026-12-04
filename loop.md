@@ -11,7 +11,7 @@ the condition is met; this loop only stops on a clock.
 
 1. **Continue unfinished work.** If the session (or a `STATE.md` / `~/.ai-context/` dir) shows an in-progress task, advance it to its next checkpoint. Commit WIP as you go.
 2. **Tend the branch's PR**, if one exists: address review comments, fix failing CI, and surface merge conflicts (never auto-resolve them).
-3. **Converge parallel work** if `ai/*` worktree branches are active: fold advanced branches into the integration tree; stop and surface conflicts.
+3. **Converge parallel work** if `ai/*` worktree branches are active: fold advanced branches into the integration tree. Resolve a conflict only under the resident "Resolve a conflict between agents" rule; surface every other one.
 4. **Nothing pressing?** Say so and lengthen the interval — don't invent work. No unrequested refactors, no `/verify` or `/improve` (those are explicit-only), no new initiatives.
 
 Every iteration: confirmation gates apply unchanged — no external sends, spending, or destructive/irreversible actions unless already authorized this session. When the loop's stated done-condition is met, stop the loop yourself and summarize what was accomplished.
