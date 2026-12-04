@@ -132,6 +132,62 @@ not teams.
 3. The self-organizing backlog: build it here, or is that the Hermes kanban's job?
 4. Run `./install.sh` to bring the installed globals up to date (needed before any pilot)?
 
+
+## Decisions, round 2 (Joe, 2026-12-04)
+
+| # | Decision | Effect |
+|---|---|---|
+| 1 | Integrator: Joe asked for an explanation; **still open** | The `template.md:284` vs `:286` contradiction stays until he decides |
+| 2 | **Remove "One review round, then check in."** Multiple rounds are fine when the goal is clear | Replace with a rule that keeps a stopping condition: rounds continue while a checkable done-condition exists; with none, one round then check in |
+| 3 | **Build the self-organizing backlog here.** "This repo is for all computers in the world" | S2 comes back, built **portable**: plain files + a POSIX-ish shim, no dependence on Claude Code Task tools (likely off on current Opus) or on Hermes |
+| 4 | **Run `./install.sh`**: done 2026-12-04 at `02b7668` | 7 files updated, 0 user files replaced (`last-run.json`) |
+
+## The backlog: `swarm` shim (spec)
+
+A shim at the repo root, `swarm`, installed to `~/.local/bin/swarm` the way
+`lm` is (marker line, never overwrite a foreign binary, removed by uninstall).
+Bash 3.2-compatible (stock macOS), no `jq`, no network.
+
+**The run dir is the existing context dir**, `~/.ai-context/<slug>/`, extended:
+
+```
+TASK.md      the brief (lead), now with Budget and Stop when
+STATE.md     rolling summary (lead)
+tasks/<id>.md   one self-sufficient task per file (lead writes; nobody else)
+claims/<id>/    created by `mkdir`, atomic on a local filesystem; holds `agent`
+results/<id>.md the worker's output (the claiming worker writes it)
+done/<id>       marker written by `swarm done` once checks pass
+parked/<id>     a gate the task hit: the question for the user
+agents/  artifacts/   unchanged from the delegate contract
+```
+
+A task file opens with `key: value` header lines, then `---`, then the brief:
+`id`, `title`, `deps` (space-separated ids), and `check` (optional; a shell
+command that must exit 0 for the task to count as done; run from `--repo`
+or the cwd).
+
+| Command | Does | Exit |
+|---|---|---|
+| `swarm init <slug>` | create the run dir and seed `TASK.md` (Goal, Budget, Stop when, Acceptance) if missing; print the path | 0 |
+| `swarm add <id> <title> [--deps "a b"] [--check CMD]` | lead writes `tasks/<id>.md` with a body from stdin | 0; 1 if it exists |
+| `swarm claim <agent> [<id>]` | claim the first open task whose deps are all done (or the named one); print its path | 0; 3 nothing claimable, with the reason |
+| `swarm done <id> <agent>` | requires the claim is this agent's, `results/<id>.md` is non-empty, and `check` passes; writes `done/<id>` | 0; 5 a check failed |
+| `swarm park <id> <agent> <question>` | records the gate; the task and its dependents stop; others continue | 0 |
+| `swarm asks` | every parked question, in one batch | 0 |
+| `swarm release <id>` | lead frees a stuck claim | 0 |
+| `swarm wave` | lead starts a wave; refuses past `Max waves:` in `TASK.md` | 0; 4 budget spent |
+| `swarm status` | **one tally line** for the `/goal` checker: `swarm <slug>: N tasks · d done · c claimed · p parked · o open (b blocked) · wave w/max` | 0 |
+
+**Run dir resolution:** `--run <dir>`, else `$SWARM_RUN`, else the cwd if it has `tasks/`.
+
+**Non-goals:** a cross-machine backlog (a shared network filesystem breaks
+`mkdir` atomicity; state it); lease expiry (the lead releases); waking or
+scheduling anything; replacing a host's native task list where one works.
+
+**Host fit:** in-tool Claude/Codex/Cursor workers call `swarm claim` themselves
+(pull). Headless `agy` can't run it under its allowlist, so the lead claims on
+its behalf (push). Permission snippets gain `Bash(swarm:*)` where a host needs it.
+
 ## Falsifier
 
 - The spawn audit shows past sessions almost never spawned or hit the 3–5
