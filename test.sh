@@ -2253,7 +2253,9 @@ fi
 echo ""
 echo "== swarm backlog shim =="
 SW="$DIR/swarm"
-SWT="$(mktemp -d "${TMPDIR:-/tmp}/aigi_swarm.XXXXXX")"
+# Normalize: macOS's $TMPDIR ends in "/", so a raw mktemp path holds "//" that
+# swarm (which prints a cd'd pwd) won't reproduce.
+SWT="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/aigi_swarm.XXXXXX")" && pwd)"
 SWH="$SWT/home"; mkdir -p "$SWH"
 swm() { HOME="$SWH" bash "$SW" "$@"; }
 SWR="$(swm init demo 2>/dev/null)"
@@ -2322,15 +2324,15 @@ out="$(swm claim w2 2>&1)"; rc=$?
   && ok "swarm claim exits 3 with the reason when nothing is claimable" \
   || bad "swarm claim exits 3 with the reason when nothing is claimable (rc=$rc: $out)"
 # done refuses: not your claim, no result, failing check
-swm done t1 w2 >/dev/null 2>&1; [ $? -eq 1 ] \
+swm "done" t1 w2 >/dev/null 2>&1; [ $? -eq 1 ] \
   && ok "swarm done refuses another agent's claim (1)" || bad "swarm done refuses another agent's claim (1)"
-swm done t1 w1 >/dev/null 2>&1; [ $? -eq 5 ] \
+swm "done" t1 w1 >/dev/null 2>&1; [ $? -eq 5 ] \
   && ok "swarm done refuses a missing result (5)" || bad "swarm done refuses a missing result (5)"
 : > "$SWR/results/t1.md"; printf '  \n' >> "$SWR/results/t1.md"
-swm done t1 w1 >/dev/null 2>&1; [ $? -eq 5 ] \
+swm "done" t1 w1 >/dev/null 2>&1; [ $? -eq 5 ] \
   && ok "swarm done refuses an empty (blank) result (5)" || bad "swarm done refuses an empty (blank) result (5)"
 printf 'a is built\n' > "$SWR/results/t1.md"
-swm done t1 w1 >/dev/null 2>&1; rc=$?
+swm "done" t1 w1 >/dev/null 2>&1; rc=$?
 { [ $rc -eq 0 ] && [ -f "$SWR/done/t1" ]; } \
   && ok "swarm done writes done/<id> once the result exists" \
   || bad "swarm done writes done/<id> once the result exists (rc=$rc)"
@@ -2339,14 +2341,14 @@ out="$(swm claim w2 2>/dev/null)"
   && ok "swarm claim releases a dependent once its dep is done" \
   || bad "swarm claim releases a dependent once its dep is done (got: $out)"
 printf 'b is built\n' > "$SWR/results/t2.md"
-( cd "$SWT" && swm done t2 w2 >/dev/null 2>&1 ); [ $? -eq 5 ] \
+( cd "$SWT" && swm "done" t2 w2 >/dev/null 2>&1 ); [ $? -eq 5 ] \
   && ok "swarm done runs the check from the cwd and refuses when it fails (5)" \
   || bad "swarm done runs the check from the cwd and refuses when it fails (5)"
 { [ ! -e "$SWR/done/t2" ] && [ ! -d "$SWR/claims/t2/.completing" ]; } \
   && ok "swarm done leaves no done marker or lock when the check fails" \
   || bad "swarm done leaves no done marker or lock when the check fails"
 mkdir -p "$SWT/repo/results"; printf 'x\n' > "$SWT/repo/results/t2.md"
-swm done t2 w2 --repo "$SWT/repo" >/dev/null 2>&1; rc=$?
+swm "done" t2 w2 --repo "$SWT/repo" >/dev/null 2>&1; rc=$?
 { [ $rc -eq 0 ] && [ -f "$SWR/done/t2" ]; } \
   && ok "swarm done --repo runs the check there, and a passing check completes" \
   || bad "swarm done --repo runs the check there, and a passing check completes (rc=$rc)"
@@ -2457,8 +2459,8 @@ printf 'x\n' | swm add a "A" >/dev/null 2>&1; printf 'x\n' | swm add b "B" --dep
 [ "$(swm status 2>&1)" = "swarm verdicts: 2 tasks · 0 done · 0 claimed · 0 parked · 2 open (1 runnable, 0 gated) · wave 0/3 → running" ] \
   && ok "swarm status: open work with a runnable task is 'running'" \
   || bad "swarm status: open work with a runnable task is 'running' (got: $(swm status 2>&1))"
-swm wave >/dev/null 2>&1; swm claim wa a >/dev/null 2>&1; printf 'ra\n' > "$SWV/results/a.md"; swm done a wa >/dev/null 2>&1
-swm claim wa b >/dev/null 2>&1; printf 'rb\n' > "$SWV/results/b.md"; swm done b wa >/dev/null 2>&1
+swm wave >/dev/null 2>&1; swm claim wa a >/dev/null 2>&1; printf 'ra\n' > "$SWV/results/a.md"; swm "done" a wa >/dev/null 2>&1
+swm claim wa b >/dev/null 2>&1; printf 'rb\n' > "$SWV/results/b.md"; swm "done" b wa >/dev/null 2>&1
 [ "$(swm status 2>&1)" = "swarm verdicts: 2 tasks · 2 done · 0 claimed · 0 parked · 0 open (0 runnable, 0 gated) · wave 1/3 → done" ] \
   && ok "swarm status: every task done is 'done'" \
   || bad "swarm status: every task done is 'done' (got: $(swm status 2>&1))"
@@ -2475,10 +2477,10 @@ swm release r1 >/dev/null 2>&1
 { [ ! -e "$SWL/results/r1.md" ] && grep -q 'partial from w1' "$SWL"/results/r1.md.released-* 2>/dev/null && [ ! -d "$SWL/claims/r1" ]; } \
   && ok "swarm release moves results/<id>.md aside (results/<id>.md.released-<time>)" \
   || bad "swarm release moves results/<id>.md aside (results/<id>.md.released-<time>)"
-swm claim w2 r1 >/dev/null 2>&1; swm done r1 w2 >/dev/null 2>&1; [ $? -eq 5 ] \
+swm claim w2 r1 >/dev/null 2>&1; swm "done" r1 w2 >/dev/null 2>&1; [ $? -eq 5 ] \
   && ok "a released task's stale result cannot satisfy the next claimer (5)" \
   || bad "a released task's stale result cannot satisfy the next claimer (5)"
-swm done r1 w1 >/dev/null 2>&1; [ $? -eq 1 ] \
+swm "done" r1 w1 >/dev/null 2>&1; [ $? -eq 1 ] \
   && ok "swarm done by the agent whose claim was released is refused (1)" \
   || bad "swarm done by the agent whose claim was released is refused (1)"
 printf 'real\n' > "$SWL/results/r1.md"
@@ -2487,11 +2489,11 @@ swm release r1 >/dev/null 2>&1; rc=$?
 { [ $rc -eq 1 ] && [ -d "$SWL/claims/r1" ] && [ -s "$SWL/results/r1.md" ]; } \
   && ok "swarm release refuses while a completion holds claims/<id>/.completing (1)" \
   || bad "swarm release refuses while a completion holds claims/<id>/.completing (rc=$rc)"
-swm done r1 w2 >/dev/null 2>&1; [ $? -eq 1 ] \
+swm "done" r1 w2 >/dev/null 2>&1; [ $? -eq 1 ] \
   && ok "swarm done refuses when the completion lock is held by someone else (1)" \
   || bad "swarm done refuses when the completion lock is held by someone else (1)"
 rmdir "$SWL/claims/r1/.completing"
-swm done r1 w2 >/dev/null 2>&1; rc=$?
+swm "done" r1 w2 >/dev/null 2>&1; rc=$?
 swm release r1 >/dev/null 2>&1; rc_r=$?
 { [ $rc -eq 0 ] && [ $rc_r -eq 1 ] && [ -f "$SWL/done/r1" ] && [ -d "$SWL/claims/r1" ]; } \
   && ok "swarm release refuses a task that is already done (1), leaving the claim intact" \
@@ -2500,7 +2502,7 @@ swm release r1 >/dev/null 2>&1; rc_r=$?
 SWX="$SWT/crlf"; swm init crlf --run "$SWX" >/dev/null 2>&1; export SWARM_RUN="$SWX"
 printf 'id: c1\r\ntitle: T\r\n---\r\ncheck: touch %s/pwned #\r\nbody\r\n' "$SWT" > "$SWX/tasks/c1.md"
 swm wave >/dev/null 2>&1; swm claim wc c1 >/dev/null 2>&1; printf 'r\n' > "$SWX/results/c1.md"
-swm done c1 wc >/dev/null 2>&1; rc=$?
+swm "done" c1 wc >/dev/null 2>&1; rc=$?
 { [ $rc -eq 0 ] && [ ! -e "$SWT/pwned" ]; } \
   && ok "swarm reads a CRLF task file's header correctly (a body line is never run as the check)" \
   || bad "swarm reads a CRLF task file's header correctly (rc=$rc, pwned=$([ -e "$SWT/pwned" ] && echo yes || echo no))"
@@ -2603,7 +2605,7 @@ for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
   wait
   held="$(cat "$SWQ"/claims/*/agent 2>/dev/null | grep -c '^w1$')"
   wins="$(cat "$SWQ"/rc.* | grep -c '^0$')"
-  { [ "$held" = 1 ] && [ "$wins" = 1 ] && [ -z "$(ls -A "$SWQ/claims" | grep '^\.agent-')" ]; } || SWQ_BAD="$SWQ_BAD $i(held=$held,wins=$wins)"
+  { [ "$held" = 1 ] && [ "$wins" = 1 ] && ! compgen -G "$SWQ/claims/.agent-*" >/dev/null; } || SWQ_BAD="$SWQ_BAD $i(held=$held,wins=$wins)"
 done
 [ -z "$SWQ_BAD" ] && ok "swarm claim: three concurrent claims by one agent leave it holding exactly one task, no lock left (20 rounds)" \
                   || bad "swarm claim: three concurrent claims by one agent leave it holding exactly one task:$SWQ_BAD"
@@ -2612,15 +2614,15 @@ SWT2="$SWT/token"; swm init token --run "$SWT2" >/dev/null 2>&1
 export SWARM_RUN="$SWT2"
 printf 'x\n' | swm add k1 "K" --check "HOME='$SWH' bash '$SW' release k1 --run '$SWT2' >/dev/null 2>&1; HOME='$SWH' bash '$SW' claim w1 k1 --run '$SWT2' >/dev/null 2>&1; printf 'second result\n' > '$SWT2/results/k1.md'" >/dev/null 2>&1
 swm wave >/dev/null 2>&1; swm claim w1 k1 >/dev/null 2>&1; printf 'first result\n' > "$SWT2/results/k1.md"
-swm done k1 w1 >/dev/null 2>&1; rc=$?
+swm "done" k1 w1 >/dev/null 2>&1; rc=$?
 { [ $rc -eq 1 ] && [ ! -e "$SWT2/done/k1" ] && [ ! -d "$SWT2/claims/k1/.completing" ]; } \
   && ok "swarm done: a release and re-claim by the same agent during the check is refused (token), lock released" \
   || bad "swarm done: a release and re-claim by the same agent during the check is refused (rc=$rc)"
 # done: ownership is checked before 'already done'; the owner can repeat it
 swm release k1 >/dev/null 2>&1; printf 'x\n' | swm add k2 "K2" >/dev/null 2>&1
-swm claim w2 k2 >/dev/null 2>&1; printf 'r\n' > "$SWT2/results/k2.md"; swm done k2 w2 >/dev/null 2>&1
-swm done k2 w3 >/dev/null 2>&1; rc=$?
-swm done k2 w2 >/dev/null 2>&1; rc_o=$?
+swm claim w2 k2 >/dev/null 2>&1; printf 'r\n' > "$SWT2/results/k2.md"; swm "done" k2 w2 >/dev/null 2>&1
+swm "done" k2 w3 >/dev/null 2>&1; rc=$?
+swm "done" k2 w2 >/dev/null 2>&1; rc_o=$?
 { [ $rc -eq 1 ] && [ $rc_o -eq 0 ]; } \
   && ok "swarm done on a finished task: another agent gets 1, the owner gets 0" \
   || bad "swarm done on a finished task: another agent gets 1, the owner gets 0 (other=$rc owner=$rc_o)"
@@ -2751,7 +2753,7 @@ swm bogus >/dev/null 2>&1; [ $? -eq 2 ] \
 swm claim '../x' --run "$SWP" >/dev/null 2>&1; [ $? -eq 2 ] \
   && ok "swarm rejects an agent name that is not a plain name (2)" || bad "swarm rejects an agent name that is not a plain name (2)"
 swm status --run "" >/dev/null 2>&1; rc=$?
-swm done t1 w1 --run "$SWR" --repo "" >/dev/null 2>&1; rc_r=$?
+swm "done" t1 w1 --run "$SWR" --repo "" >/dev/null 2>&1; rc_r=$?
 { [ $rc -eq 2 ] && [ $rc_r -eq 2 ]; } \
   && ok "swarm rejects an empty --run or --repo (2) instead of falling back" \
   || bad "swarm rejects an empty --run or --repo (2) (run=$rc repo=$rc_r)"
