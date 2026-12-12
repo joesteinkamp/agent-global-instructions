@@ -121,8 +121,8 @@ every option:
   behaves the same in every tool; the per-tool mechanics live in the on-demand
   playbook `~/.ai/agent-teams.md`. The install also sets
   `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` (seed-only, never overwriting a value
-  you set), since Claude Code's team construct is off by default. The
-  aggressive posture also renders a **Long-running work** section — when a task
+  you set), since Claude Code's team construct is off by default. Both
+  postures also render a **Long-running work** section — when a task
   outlives the turn, the agent reaches for the host tool's long-run primitive
   with an explicit done-condition instead of ending with "next steps" — and
   offers the pasteable `/goal` line at kickoff, when a plan is approved or a
@@ -257,7 +257,7 @@ present and skipping gracefully otherwise. Full detail in
 | `load-memory` | session start | Surface your out-of-tool memory stores (Hermes `~/.hermes/`, OpenClaw, project `MEMORY.md`/`memory/`) so the agent reads them first. Claude + Codex + Cursor; silent when none exist. |
 | `precompact-archive` | before compaction | Archive the raw transcript to `~/.ai-logs/transcripts/` before Claude compacts, plus a `PreCompact` audit record. Claude only; never blocks. |
 | `log-session-end` | session end | Append a `SessionEnd` record (with the end reason) to the audit log, closing the trail. Claude only. |
-| `autonomy-reminder` | session start | Remind the agent that the tool has two long-run primitives — `/goal <condition>` for a terminal end state, `/loop` for a recurring check — so ongoing work gets one of them with a done-condition instead of a "next steps" handoff. Advisory context only. Wired **only when the autonomy posture is aggressive** (resolved via `customize.sh --autonomy`; a posture flipped to balanced prunes it on re-install). Claude + Codex + Cursor — every tool with SessionStart context injection (Codex shares Claude's wire shape); Antigravity has none, so the hook exits silently there. |
+| `autonomy-reminder` | session start | Remind the agent that the tool has two long-run primitives — `/goal <condition>` for a terminal end state, `/loop` for a recurring check — so ongoing work gets one of them with a done-condition instead of a "next steps" handoff. Advisory context only. Wired under both autonomy postures, like the long-autonomy section it reinforces. Claude + Codex + Cursor — every tool with SessionStart context injection (Codex shares Claude's wire shape); Antigravity has none, so the hook exits silently there. |
 
 Read the audit trail with `./audit.sh` (`--stats`, `--follow`, `-n N`). The log
 lives at `~/.ai-logs/tool-calls.jsonl` (`$AI_TOOL_LOG`); set `AI_LOG_RESPONSES=0`

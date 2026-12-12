@@ -81,7 +81,7 @@ left in place).
   catastrophic shell, auto-format edits, log every tool call, and reap the
   worktrees whose branches are provably merged (never the dirty, unmerged,
   locked or current ones).
-- **Long autonomy** (aggressive posture) — the instructions teach every tool to
+- **Long autonomy** (both postures) — the instructions teach every tool to
   keep long work alive with the right primitive for its stopping rule: `/goal
   <condition>` when the work has a verifiable end state (Claude Code and Codex;
   Cursor is still rolling it out), `/loop` when it is only a recurring check

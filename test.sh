@@ -241,7 +241,7 @@ assert_has "aggressive render checks hook policy before a goal"    'Check that t
 assert_has "default render turns project corrections into eval cases" 'A correction in a project with `evals/` becomes a case there'
 assert_has "default render turns lasting behaviour into evals"         'Behaviour that has to hold beyond this task gets an eval, not a reminder'
 AUTONOMY=balanced render
-assert_no "AUTONOMY=balanced omits the Long-running work section" 'Long-running work'
+assert_has "AUTONOMY=balanced keeps the Long-running work section" '## Long-running work'
 assert_no "AUTONOMY=balanced leaves no marker leak" 'SECTION:'
 
 # 3. Nested sections: artifacts off removes the nested preview-* blocks too.
@@ -1520,9 +1520,9 @@ PY
     && ok "customize --autonomy resolves the posture (default aggressive, env wins)" \
     || bad "customize --autonomy (got default=$au_def balanced=$au_bal)"
 
-  # autonomy-reminder wires on aggressive installs only (claude + codex +
-  # cursor — every tool with SessionStart context injection), and a posture
-  # flipped to balanced prunes an already-wired reminder on re-install.
+  # autonomy-reminder wires under both postures (claude + codex + cursor —
+  # every tool with SessionStart context injection), so flipping to balanced
+  # keeps the reminder: /goal and /loop are useful at either posture.
   AR="$(mktemp -d)"
   HOME="$AR" AUTONOMY=aggressive bash "$DIR/install-hooks.sh" claude codex cursor >/dev/null 2>&1
   ar_cl="$(jq -r '[.hooks.SessionStart[].hooks[].command] | any(test("autonomy-reminder"))' "$AR/.claude/settings.json" 2>/dev/null)"
@@ -1533,8 +1533,8 @@ PY
   ar_cx2="$(jq -r '[.hooks.SessionStart[]?.hooks[]?.command] | any(test("autonomy-reminder"))' "$AR/.codex/hooks.json" 2>/dev/null)"
   ar_cu2="$(jq -r '[.hooks.sessionStart[]?.command] | any(test("autonomy-reminder"))' "$AR/.cursor/hooks.json" 2>/dev/null)"
   { [ "$ar_cl" = true ] && [ "$ar_cx" = true ] && [ "$ar_cu" = true ] \
-      && [ "$ar_cl2" = false ] && [ "$ar_cx2" = false ] && [ "$ar_cu2" = false ]; } \
-    && ok "autonomy-reminder wires on aggressive, prunes on balanced (claude+codex+cursor)" \
+      && [ "$ar_cl2" = true ] && [ "$ar_cx2" = true ] && [ "$ar_cu2" = true ]; } \
+    && ok "autonomy-reminder wires under both aggressive and balanced (claude+codex+cursor)" \
     || bad "autonomy-reminder wiring (agg cl=$ar_cl cx=$ar_cx cu=$ar_cu / bal cl=$ar_cl2 cx=$ar_cx2 cu=$ar_cu2)"
   rm -rf "$AR"
 
