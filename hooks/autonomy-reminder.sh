@@ -7,8 +7,7 @@
 # anything itself, and the rendered instructions carry the full rules (gates
 # still apply inside every iteration and every goal turn).
 #
-# Wired only when the autonomy posture is aggressive (install-hooks.sh asks
-# customize.sh --autonomy). Claude, Codex and Cursor all inject SessionStart
+# Wired under both autonomy postures. Claude, Codex and Cursor all inject SessionStart
 # context; Codex uses the same {hookSpecificOutput:{hookEventName,
 # additionalContext}} shape as Claude Code, so they share a branch. Antigravity
 # has no equivalent and exits silently. Cursor's /goal is still a gated rollout

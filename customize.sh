@@ -527,10 +527,10 @@ render() {
   [ -n "$ENVIRONMENT" ]          && keep="${keep}env-desc:"
   [ "$INC_MEMORY" = "y" ]        && keep="${keep}memory-os:"
   [ "$AUTONOMY" = "aggressive" ] && keep="${keep}autonomy-aggressive:" || keep="${keep}autonomy-balanced:"
-  # Long-running-work guidance (loops/goals) rides with the aggressive posture:
-  # it tells the agent to keep sessions alive, which is exactly what a balanced
-  # user opted out of.
-  [ "$AUTONOMY" = "aggressive" ] && keep="${keep}long-autonomy:"
+  # Long-running-work guidance (/goal, /loop) ships under both postures: the
+  # posture decides how far the agent goes before asking, not whether it knows
+  # the long-run primitives exist. Its gates hold either way.
+  keep="${keep}long-autonomy:"
   [ "$INC_TEAMS" = "y" ]         && keep="${keep}agent-teams:"
   [ "$INC_WORKTREES" = "y" ]     && keep="${keep}parallel-worktrees:"
   [ "$INC_ORCHESTRATION" = "y" ] && keep="${keep}cross-tool-orchestration:"

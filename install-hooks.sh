@@ -111,15 +111,9 @@ merge_json() {  # $1 = settings file, $2 = hooks object json
 cmd() { printf 'env HOOK_PLATFORM=%s "%s/%s.sh"' "$1" "$2" "$3"; }  # platform, hookdir, script
 
 # The SessionStart autonomy-reminder (offer /goal or /loop for ongoing work,
-# whichever the stopping rule calls for) only wires under the aggressive posture — resolved via customize.sh --autonomy, the same
-# seam install-commands.sh uses for the design group (my-context.env answers;
-# an explicit AUTONOMY env var outranks them). On resolver failure fall back to
-# the render's own default (aggressive) rather than aborting the install.
-# merge_json strips our prior entries every run, so a posture flipped to
-# balanced prunes an already-wired reminder on the next install.
-AUTONOMY_MODE="$("$DIR/customize.sh" --autonomy 2>/dev/null || true)"
-[ "$AUTONOMY_MODE" = "balanced" ] || AUTONOMY_MODE=aggressive
-WIRE_AR=false; [ "$AUTONOMY_MODE" = "aggressive" ] && WIRE_AR=true
+# whichever the stopping rule calls for) wires under both autonomy postures,
+# matching the template's long-autonomy section, which ships under both too.
+WIRE_AR=true
 
 # The SessionEnd `timeout: 10` is load-bearing, not decoration. Claude Code
 # aborts the whole SessionEnd batch on a signal built from
@@ -195,7 +189,7 @@ install_codex() {
   # Codex's hooks.json uses the same PascalCase event keys and the same
   # {hookSpecificOutput:{hookEventName,additionalContext}} stdout contract as
   # Claude Code, SessionStart included — so both SessionStart hooks wire here
-  # too: the memory loader, and (under the aggressive posture) the autonomy
+  # too: the memory loader, and (under either posture) the autonomy
   # reminder, which matters most in Codex since /goal is stable and on by
   # default there.
   # Codex now surfaces file edits to hooks via the apply_patch tool (matched as
