@@ -12,7 +12,7 @@ looks like instructions — `~/AGENTS.md`, `~/.claude/CLAUDE.md`, `examples/*.md
 
 **Never render the globals into this checkout.** `customize.sh --project`
 refuses to, by design: a render here is loaded a second time alongside
-`~/AGENTS.md`, so every session in this repo would pay for the same ~5,500 words
+`~/AGENTS.md`, so every session in this repo would pay for the same ~6,600 words
 twice. The file you are reading is the project instruction file, and it is
 committed.
 

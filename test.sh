@@ -239,7 +239,21 @@ assert_has "aggressive render keeps gates inside goal turns"        'every goal 
 assert_has "aggressive render offers the goal at kickoff"           'Offer the goal at kickoff, not at handoff'
 assert_has "aggressive render checks hook policy before a goal"    'Check that the goal can run before you offer it'
 assert_has "default render turns project corrections into eval cases" 'A correction in a project with `evals/` becomes a case there'
+assert_has "default render runs /verify before material handoffs"      'Run `/verify` yourself before handing off material work'
+assert_has "default render keeps /improve explicit-only"               '`/improve` is explicit-only — never run it unprompted'
 assert_has "default render turns lasting behaviour into evals"         'Behaviour that has to hold beyond this task gets an eval, not a reminder'
+# agy launches only in its default mode: --mode accept-edits let it write into
+# the repo (probe 2026-10-12, playbooks/orchestration.md). Lines are joined
+# first so a flag wrapped across two lines is still seen, and `=` counts; the
+# only allowed mention is the ban itself ("never `--mode accept-edits`").
+agy_bad=""
+for f in "$DIR"/skills/*/SKILL.md "$DIR"/skills/*/*.md "$DIR"/roles/*.md "$DIR"/playbooks/*.md; do
+  [ -f "$f" ] || continue
+  tr '\n' ' ' < "$f" | tr -s ' \t' '  ' | grep -oE '.{0,8}--mode[ =]accept-edits' | grep -vq 'never `--mode' \
+    && agy_bad="$agy_bad ${f#"$DIR"/}"
+done
+[ -z "$agy_bad" ] && ok "no shipped instruction launches agy with --mode accept-edits" \
+                  || bad "no shipped instruction launches agy with --mode accept-edits:$agy_bad"
 AUTONOMY=balanced render
 assert_has "AUTONOMY=balanced keeps the Long-running work section" '## Long-running work'
 assert_no "AUTONOMY=balanced leaves no marker leak" 'SECTION:'
@@ -1127,6 +1141,13 @@ PYEOF
   [ -z "$lm_empty" ] && ok "load-memory stays silent when no store exists" \
                      || bad "load-memory stays silent when no store exists"
 
+  # It never probes for a product's directory: a ~/.hermes or ~/.openclaw that
+  # no registry names is not the user's memory store, so it's never injected.
+  PRODHOME="$(mktemp -d)"; mkdir -p "$PRODHOME/.hermes" "$PRODHOME/.openclaw/workspace"
+  lm_prod="$(printf '{"cwd":"%s","source":"startup"}' "$PRODHOME" | HOME="$PRODHOME" AI_MEMORYOS_CONFIG="$PRODHOME/none" HOOK_PLATFORM=claude bash "$DIR/hooks/load-memory.sh" 2>/dev/null)"
+  [ -z "$lm_prod" ] && ok "load-memory never names an unregistered product's store" \
+                    || bad "load-memory never names an unregistered product's store"
+
   # Codex takes Claude's SessionStart wire shape; antigravity has no such event.
   lm_cx="$(printf '{"cwd":"%s","source":"startup"}' "$MEMPROJ" | HOOK_PLATFORM=codex bash "$DIR/hooks/load-memory.sh" 2>/dev/null)"
   lm_ag="$(printf '{"cwd":"%s","source":"startup"}' "$MEMPROJ" | HOOK_PLATFORM=antigravity bash "$DIR/hooks/load-memory.sh" 2>/dev/null)"
@@ -1182,6 +1203,12 @@ PYEOF
   grep -q '^MEMORYOS_TYPE=markdown' "$SMOKE/.ai/memory-os" 2>/dev/null \
     && ok "setup-memory-os writes a markdown registry when nothing is detected" \
     || bad "setup-memory-os writes a markdown registry when nothing is detected"
+  # Unattended, a detected product is never registered: nobody confirmed it's theirs.
+  HSM="$(mktemp -d)"; mkdir -p "$HSM/.hermes"
+  HOME="$HSM" bash "$DIR/setup-memory-os.sh" --yes >/dev/null 2>&1
+  grep -q '^MEMORYOS_TYPE=markdown' "$HSM/.ai/memory-os" 2>/dev/null \
+    && ok "setup-memory-os --yes registers markdown even when ~/.hermes exists" \
+    || bad "setup-memory-os --yes registers markdown even when ~/.hermes exists"
 
   # The memoryOS lesson store outlived the survey that used to write it — lessons
   # now come from corrections made in-session. The store's read contract is
@@ -1210,7 +1237,7 @@ PYEOF
   fi
 
   if command -v git >/dev/null 2>&1; then
-    # Material UI diff: non-blocking JSON, optional verify mention, de-duped.
+    # Material UI diff: non-blocking JSON, a pointer to the resident /verify rule, de-duped.
     QN="$(mktemp -d)"; QNS="$(mktemp -d)"
     ( cd "$QN" && git init -q && git config user.email t@t.t && git config user.name t \
       && printf 'base\n' > base.js && git add -A && git commit -qm init ) >/dev/null 2>&1
@@ -1221,7 +1248,7 @@ PYEOF
     q1="$(printf '{"cwd":"%s"}' "$QN" | AI_NUDGE_STATE="$QNS" HOOK_PLATFORM=claude bash "$DIR/hooks/quality-nudge.sh" 2>/dev/null)"; q1rc=$?
     q2="$(printf '{"cwd":"%s"}' "$QN" | AI_NUDGE_STATE="$QNS" HOOK_PLATFORM=claude bash "$DIR/hooks/quality-nudge.sh" 2>/dev/null)"
     if [ "$q1rc" = 0 ] \
-       && printf '%s' "$q1" | jq -e '.continue==true and (.systemMessage|test("Advisory only")) and (.systemMessage|test("verification pass")) and (.systemMessage|test("Do not auto-run")) and (has("decision")|not)' >/dev/null 2>&1 \
+       && printf '%s' "$q1" | jq -e '.continue==true and (.systemMessage|test("Advisory only")) and (.systemMessage|test("run /verify before handing this off")) and (.systemMessage|test("Do not auto-run")) and (has("decision")|not)' >/dev/null 2>&1 \
        && [ -z "$q2" ]; then
       ok "quality-nudge is advisory, non-blocking, and once per diff"
     else
@@ -1393,12 +1420,15 @@ PY
     && ok "claude pointer preserves hand additions across re-renders" \
     || bad "claude pointer preserves hand additions across re-renders"
 
-  # loop.md is seed-only: a tuned copy survives re-renders untouched.
+  # loop.md goes through the ledger: a tuned copy is saved to preserved/
+  # before the source version replaces it, so it can't freeze or be lost.
   echo "- my tuned loop rule" >> "$SMOKE2/.claude/loop.md"
   HOME="$SMOKE2" AIGI_NO_USER_ENV=1 bash "$CUSTOMIZE" --global --yes >/dev/null 2>&1
-  grep -qF -- "- my tuned loop rule" "$SMOKE2/.claude/loop.md" \
-    && ok "loop.md seed never overwrites a tuned copy" \
-    || bad "loop.md seed never overwrites a tuned copy"
+  { cmp -s "$DIR/loop.md" "$SMOKE2/.claude/loop.md" \
+    && grep -lqF -- "- my tuned loop rule" "$SMOKE2/.ai/install-state/preserved/"* 2>/dev/null; } \
+    && ok "loop.md tracks the source and saves a tuned copy to preserved/" \
+    || bad "loop.md tracks the source and saves a tuned copy to preserved/"
+
 
   # uninstall reverses the pointers: with no pre-existing backup they are
   # removed; ~/AGENTS.md itself stays.
@@ -3569,6 +3599,22 @@ lt parkx 'printf "x\n" > "$HOME/ans"; export AIGI_UNATTENDED=0 AIGI_TTY="$HOME/a
 { grep -q 'E=mine' "$LT/parkx/out" && grep -qx 'left' "$LT/parkx/out"; } \
   && ok "ledger: [x] stops and leaves the edited file untouched" \
   || bad "ledger: [x] stops and leaves the edited file untouched"
+
+# Pre-ledger append: a copy tuned from an OLD shipped version, with no ledger
+# row, keeps only the person's lines. Basing the diff on the new version would
+# count every line the release changed since as "yours" and carry stale rules
+# forward in the preserved block forever.
+NFX="$LT/nearrepo"; mkdir -p "$NFX/pb"; git -C "$NFX" init -q
+printf 'head\nold rule A\nold rule B\ntail\n' > "$NFX/pb/p.md"; git -C "$NFX" add -A; git -C "$NFX" -c user.name=t -c user.email=t@t commit -qm v1
+printf 'head\nnew rule A\nnew rule B\ntail\n' > "$NFX/pb/p.md"; git -C "$NFX" -c user.name=t -c user.email=t@t commit -qam v2
+lt nearbase 'export PV_REPO="'"$NFX"'" AIGI_ON_CONFLICT=append AIGI_UNATTENDED=1
+  git -C "$PV_REPO" show HEAD~1:pb/p.md > "$HOME/p.md"; printf "my tuned line\n" >> "$HOME/p.md"
+  pv_write playbook "$PV_REPO/pb/p.md" "$HOME/p.md" pb/p.md; echo "A=$PV_ACTION"
+  sed -n "/aigi:preserved begin/,/aigi:preserved end/p" "$HOME/p.md"'
+{ grep -q 'A=appended' "$LT/nearbase/out" && grep -q 'my tuned line' "$LT/nearbase/out" \
+  && ! grep -q 'old rule' "$LT/nearbase/out"; } \
+  && ok "ledger: a pre-ledger append keeps only your lines, diffed against the nearest shipped version" \
+  || bad "ledger: a pre-ledger append keeps only your lines, diffed against the nearest shipped version"
 
 # Append: your lines land in one preserved block, carried forward byte for
 # byte, never nested; editing inside the block doesn't make the file yours.

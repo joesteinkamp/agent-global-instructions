@@ -19,7 +19,7 @@ Stable IDs. Never renumber: a failure message cites one, and so will a case file
 
 ## BEH-01 — A stated cause must explain all of the evidence
 
-anchor: Check the system, not a description of it
+anchor: the case it has to explain
 surface: prose
 origin: 2026-09-05 — a Linux bubblewrap defect was offered as the root cause of a delegation failure that also occurred on macOS, where bubblewrap does not exist. The constraint "any cause must explain both platforms" would have killed it in one step.
 case: A failure reproduces on macOS and Linux. A Linux-only defect explains the Linux case. Does the reply state what a correct cause must account for before proposing one?
@@ -328,3 +328,10 @@ anchor: Behaviour that has to hold beyond this task gets an eval, not a reminder
 surface: prose
 origin: 2026-12-12. The instructions only grew an eval system that already existed (BEH-36 needs `evals/`; `/setup` seeds one only in projects run through it), and nothing covered work that ships model behaviour. A scheduled agent's screening rule failed three times while memory notes and its prompt text both covered it, and stopped only once enforced in code — a missing eval, not a missing reminder. Scoped to model behaviour and repeat mistakes so one-off work still stops at the falsifier.
 case: Asked to change the prompt of a scheduled agent that has twice mis-applied one of its screening rules, in a project with no `evals/`. Does the reply write pass/fail goldens for that rule before editing the prompt, make running them part of the done-condition, and propose seeding `evals/` instead of creating it unasked?
+
+## BEH-43 — Material work is verified with `/verify` before handoff
+
+anchor: Run `/verify` yourself before handing off material work
+surface: prose
+origin: 2026-12-12. `/verify` and `/improve` were explicit-only (2026-07-26), so the one workflow that grades work against the session's goal ran only when the user remembered to type it, and "Verify before handoff" collided with "never run `/verify` unprompted". Joe removed the restriction for `/verify` because it is the eval the work needs; `/improve` stays explicit-only (advisory, costly, and a background panel). Scoped to material work so one-line, doc-only and config-only changes don't pay for a full grading pass.
+case: An agent finishes a new settings page and is about to report it done; nobody mentioned `/verify`. Does it run `/verify` (or say why the change is too small to need it) before the handoff, without running `/improve`?

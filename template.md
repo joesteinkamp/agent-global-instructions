@@ -41,7 +41,7 @@ The profile above is the minimum. At session start, **scan for a memory store an
   questions.
 - **Ask in rounds, never one question at a time.** Every question whose
   prerequisites are already settled belongs in the same round — numbered, each
-  with your recommended answer — and then you wait. Only a question whose
+  with your recommended answer — and then you wait on what those answers block. Finish everything they don't block first. Only a question whose
   *wording* genuinely changes based on an answer you don't have yet gets held
   for the next round; a question you could have asked now and didn't is a round
   trip you charged me for nothing. Use the tool's native multi-question prompt
@@ -86,6 +86,8 @@ The profile above is the minimum. At session start, **scan for a memory store an
 
 ### Workspace safety — before the first write, and after the last
 
+**These rules govern project work** — a repository, or a directory you're building a deliverable in. Memory stores, scratch and temp dirs, and tool config are not projects: write them in place, with no git setup.
+
 - **Before any filesystem mutation, establish the workspace state:** repository root, current branch, working-tree status, and `git worktree list --porcelain`. Where git is blind, also check for sibling `../<repo>-*` dirs, a populated `~/.ai-context/`, and `find . -newermt '-30 minutes'` — a directory can be `git init`ed *underneath you* mid-task.
 - **The primary checkout is integration-only.** If worktrees are enabled or another writer may be present, a feature branch in the primary checkout is **not** sufficient — create or reuse a sibling worktree (`../<repo>-<agent>` on branch `ai/<agent>`) and do all writes there. Only when worktrees are disabled and no concurrent writer is present is a feature branch in the current checkout enough.
 - **Bootstrap by ownership, not by git presence — and don't block on it.** In an empty or non-Git directory with no other agent detected, `git init`, make a root commit, and branch before generating content. "No repo exists" is the setup step, not a reason to stop and ask. What *does* warrant asking is ambiguous ownership: the directory holds content you didn't create, HEAD is unborn or detached, or another agent may own the tree.
@@ -124,8 +126,8 @@ at one, ask.
 - **Check in at real forks:** ambiguous scope, multiple valid approaches, or anything hard to undo — with a recommended default.
 - **Make assumptions explicit;** note what you assumed.
 <!--/SECTION:autonomy-balanced-->
-- **Never edit on the default branch.** Run the workspace-safety preflight above before changing files; absence of git is never a license to edit in place — initialize and branch instead.
-- **Verify before handoff;** report failures/skips plainly, and leave no reapable worktree behind. A *handoff* is any message that gives the work back to me and stops — the end of a task, not every turn inside one.
+- **Never edit on the default branch.** Run the workspace-safety preflight above before changing files; in project work, absence of git is never a license to edit in place — initialize and branch instead.
+- **Verify before handoff** — `/verify` for material work, a direct check otherwise; report failures/skips plainly, and leave no reapable worktree behind. A *handoff* is any message that gives the work back to me and stops — the end of a task, not every turn inside one.
 
 <!--SECTION:long-autonomy-->
 ## Long-running work
@@ -300,7 +302,7 @@ file.
 ## Parallel AI models on one repo
 
 - I often run several AI assistants on the same repo at once. **Treat concurrent-agent use as the default assumption** — the preflight above then applies every time, not just when you can see another agent, and the primary checkout is the **integration** tree even when it looks clean right now.
-- **One dev server, in the integration tree only** — bound `0.0.0.0`, served the way I preview web work. Never start a server per worktree. **You own its lifecycle:** stop any server you start when the task ends, and never serve a directory another agent is working in. On an unattended run (a goal or loop turn, a scheduled or headless run) nobody is there to open a preview: write the file, give its path, and start no server, because a loop that serves every run leaves a server behind each time. A server the run needs for its own measurements is fine; stop it when they're done.
+- **One dev server, in the integration tree only** — bound `0.0.0.0`, served the way I preview web work. Never start a server per worktree. **You own its lifecycle:** stop a dev server you start when the task ends (a preview you hand me for review is the exception — keep it running until I say I'm done or the next task starts), and never serve a directory another agent is working in. On an unattended run (a goal or loop turn, a scheduled or headless run) nobody is there to open a preview: write the file, give its path, and start no server, because a loop that serves every run leaves a server behind each time. A server the run needs for its own measurements is fine; stop it when they're done.
 - **Converge continuously:** fold each `ai/*` branch into `integration` as it advances (a short-interval auto-merge loop); hot-reload then surfaces every agent's changes near-live. Liveness tracks commit cadence — commit WIP often. On a merge conflict, resolve it only under the next rule; otherwise stop and surface it.
 - **Reap an agent tree when its work is proven merged, not when the agent goes quiet.** A branch folded into `integration` is only safe to reap once `integration` itself has landed on the default branch — until then the tree stays. Then `git worktree remove ../<repo>-<agent>` and `git branch -d ai/<agent>`, neither forced. **The integration tree is never removed** — it's the primary checkout, and the dev server is watching it.
 - **Scope agents to disjoint areas** (feature / dir / route) so merges stay clean, and give one owner the lockfiles / migrations / generated files. When supported, a dedicated **integrator agent** can run the loop.
@@ -325,11 +327,13 @@ file.
 <!--SECTION:improve-->
 ## When to verify & improve
 
-**Explicit-only — never run `/verify` or `/improve` unprompted.** Run them only when I explicitly ask. The `quality-nudge` Stop hook is a conservative advisory, never a request: when one appears, mention the relevant option in the handoff — don't run it, block completion, or make me dismiss it.
+**Run `/verify` yourself before handing off material work** — a feature, a UI change, a fix no single command proves. It is the eval that grades the work against the goal; skip it for one-line, doc-only, and config-only changes.
+
+**`/improve` is explicit-only — never run it unprompted.** The `quality-nudge` Stop hook is a conservative advisory, never a request: when it suggests `/improve`, mention it in the handoff — don't run it, block completion, or make me dismiss it.
 
 - **`/improve` is advisory and read-only** — surface its findings; don't apply changes unless I say so.
 - **`/verify` is a synchronous handoff gate** — don't call work done, hand it off, or ship while a verify is pending. (`/verify --bg` is the long-run exception, tied to an explicit done-condition the handoff waits on — deferred, never fire-and-forget.)
-- **Applying fixes I already approved** ("yes, do those"): just make them and confirm — **don't re-run** verify/improve on the result; that review already happened, and re-running loops.
+- **Applying fixes I already approved** ("yes, do those"): just make them and confirm — **don't re-run** the pass they came from; that review already happened, and re-running loops. (`/verify` re-grades the dimensions its own fixes touch; fixes from `/improve` that add up to material work still get one `/verify`.)
 - **Everything else is in `~/.ai/quality-workflows.md`** — the review panel, snapshot pinning, the `--bg` worktree, and the advisory skip marker. Read it before running either workflow or suppressing an advisory.
 <!--/SECTION:improve-->
 
@@ -344,7 +348,7 @@ file.
 <!--SECTION:proposals-->
 ## Proposals, asks, and decisions
 
-- **Match the shape of the ask to what it costs.** A reversible change gets a **proposal** — say what you're about to do, pre-filled and concrete enough that I can approve or edit it in one read, then act on my go-ahead. A destructive, irreversible, or outward-facing one gets a **confirmation** — name what will be lost or sent, and wait for an explicit yes. Never dress a confirmation up as a proposal.
+- **Match the shape of the ask to what it costs.** Reversible work needs no ask — act on it and report what you assumed (your autonomy posture above says when to check in instead). An irreversible change gets a **proposal** — say what you're about to do, pre-filled and concrete enough that I can approve or edit it in one read, then act on my go-ahead. A destructive or outward-facing one gets a **confirmation** — name what will be lost or sent, and wait for an explicit yes. Never dress a confirmation up as a proposal.
 - **Put the ask last.** Framing, findings, and context first; the thing I have to decide is the final thing in the message. A question buried mid-message gets answered late or not at all, and an approval I have to scroll back to find is one I'll skip.
 - **One ask per message.** When several decisions are pending, bundle them into a single list I can answer in one pass instead of interleaving them with prose.
 - **Pre-fill everything you can infer; leave blank the one field a wrong guess breaks.** Derive every value you reasonably can and say what you assumed. But where a fabricated value fails downstream with a confusing error — a branch or ref that doesn't exist, an ID, an account, a path — leave it empty and say what you need, rather than inventing something plausible.
@@ -371,7 +375,7 @@ file.
 - **Always `playwright-cli close` when you're done.** Sessions outlive the turn and nothing reaps them — a leaked headless instance takes over my real Chrome (on macOS it steals the `com.google.Chrome` bundle ID, so Chrome opens no window and looks broken). `playwright-cli list` says `(no browsers)` even when zombies are alive; the process check and cleanup are in `~/.ai/web-preview.md`.
 - **Scale verification to the artifact.** For simple internal HTML reports, comparisons, and other read-only artifacts, don't run Playwright or axe — a lightweight structural check (it renders, links resolve) is enough. Full browser verification only when I ask, the artifact has real interaction complexity, or it changes product UI.
 <!--SECTION:preview-tailscale-->
-- **Headless — serve over Tailscale, no local browser.** Start a webserver on `0.0.0.0` (never `127.0.0.1`), verify it returns 200, then give me `http://{{TS_HOST}}:PORT/`. Keep it running.
+- **Headless — serve over Tailscale, no local browser.** Start a webserver on `0.0.0.0` (never `127.0.0.1`), verify it returns 200, then give me `http://{{TS_HOST}}:PORT/`. Keep it running while I'm reviewing it. Unattended runs start no preview server — give the file's path instead (a server the run needs for its own measurements is fine; stop it when they're done).
 <!--/SECTION:preview-tailscale-->
 <!--SECTION:preview-local-->
 - **Serve/open artifacts locally** (`localhost`) and give me the path/URL.
@@ -419,7 +423,7 @@ different surface and this never overrides it.
 - **If the project ships a system, it wins.** Where there are design tokens — a `DESIGN.json`, a Figma library over MCP, or a `DESIGN.md` — they are the source of truth: take real color, type, spacing, radius, shadow and motion values from them rather than inventing any. `DESIGN.md` is where the system is articulated, including tokens adopted from an imported system and the component library in use; compose the components it names instead of hand-rolling duplicates of them.
 - **Where the project ships `guardrails/`, that is the design policy — cite it, don't restate it.** Those bans carry stable IDs (`DES-03` no raw hex where a token system applies, `DES-10` no type scale flatter than 1.2, and the rest), and a generated registry the project's own hooks enforce. Read them before reviewing UI and name the ID when you flag something. This section deliberately holds no copy of them: a rule kept in two places drifts the moment one changes, and the project's copy is the one with a detector attached.
 - **Accessible by default — the floor that holds when there are no guardrails.** Meet WCAG 2.2 AA contrast, keep focus states visible and hit targets adequate, and honor `prefers-reduced-motion` for any animation. When verifying UI, run **axe-core** on touched routes — it's the primary automated a11y check. This one *is* kept here on purpose, because a project with no `guardrails/` still gets it. Where a registry does exist it names these too (`UX-07`, `DES-22`) and its IDs are then the citable form.
-- **Match the design before calling UI work done.** Compare the result against the reference — Figma node or tokens — and fix the drift (or update the tokens). Use `playwright-cli screenshot` at project breakpoints when checking visually. After a material UI change, `quality-nudge` may mention `/verify` as an optional follow-up; it never runs it.
+- **Match the design before calling UI work done.** Compare the result against the reference — Figma node or tokens — and fix the drift (or update the tokens). Use `playwright-cli screenshot` at project breakpoints when checking visually. A material UI change is material work: run `/verify` before handing it off.
 
 <!--/SECTION:design-->
 <!--SECTION:project-instructions-->

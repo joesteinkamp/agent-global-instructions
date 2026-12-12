@@ -139,7 +139,7 @@ fi
 # the memory-os section renders ({{MEMORY_PATHS}}); MEM_PATH / MEM_TOOL fill in
 # the specifics. Default stays GENERIC so the shared template names no one store.
 : "${MEM_KIND:=generic}"        # generic | local | mcp | both
-: "${MEM_PATH:=}"               # local store path (e.g. ~/.hermes/) when local/both
+: "${MEM_PATH:=}"               # local store path (e.g. ~/.ai-memory/) when local/both
 : "${MEM_TOOL:=}"               # notes app via MCP (e.g. Notion, Obsidian) when mcp/both
 
 # ---- safe loader: parse KEY=VALUE (NO sourcing => no code execution) ---------
@@ -927,15 +927,23 @@ write_global() {
       pv_delete "$HOME/.ai/$name.md" "section toggled off" "playbooks/$name.md" playbook || true
     fi
   done
-  [ -n "$planning" ] && return 0
-  # Seed the default /loop maintenance prompt for Claude Code — bare `/loop`
-  # runs it instead of the tool's built-in one. Seed-only: never overwrite,
-  # the installed copy is the user's to tune. (Codex/Cursor need no file: a
-  # /goal takes its condition inline in every tool that has one, and Cursor's
-  # /loop reads its prompt from the command line.)
-  if [ -f "$DIR/loop.md" ] && [ ! -f "$HOME/.claude/loop.md" ]; then
-    cp "$DIR/loop.md" "$HOME/.claude/loop.md" && echo "  seeded ~/.claude/loop.md (default /loop prompt)"
+  # The default /loop maintenance prompt for Claude Code — bare `/loop` runs it
+  # instead of the tool's built-in one. Through the ledger like a playbook, so
+  # it tracks the source: a copy this installer wrote (or one this repo once
+  # shipped) is updated quietly, an edited one is saved to preserved/ before
+  # it's replaced, and lines inside an aigi:preserved block are kept. (It was
+  # seed-only once, and every seeded copy froze at its first version.)
+  # Codex/Cursor need no file: a /goal takes its condition inline in every tool
+  # that has one, and Cursor's /loop reads its prompt from the command line.
+  if [ -f "$DIR/loop.md" ]; then
+    if pv_write playbook "$DIR/loop.md" "$HOME/.claude/loop.md" "loop.md"; then
+      case "$PV_ACTION" in
+        current) echo "  ok ~/.claude/loop.md (up to date)";;
+        created|updated|replaced-custom|appended) echo "  wrote ~/.claude/loop.md (default /loop prompt)";;
+      esac
+    fi
   fi
+  [ -n "$planning" ] && return 0
   # Seed a Change Log into the global instruction folder so AI-made changes have a
   # machine-wide place to be logged. Seed-only: never overwrite an existing global
   # CHANGELOG.md, so accumulated entries survive re-installs.
@@ -1048,7 +1056,7 @@ INC_ORCHESTRATION="$(ask_one 'Include "orchestrating other AI CLIs" section (cro
 
 INC_LOCAL_MODELS="$(ask_one 'Include "local models as delegates" bullets (Ollama / llama.cpp / MLX behind the lm shim)?' "y/n" "$INC_LOCAL_MODELS")"; INC_LOCAL_MODELS="${INC_LOCAL_MODELS:0:1}"
 
-INC_IMPROVE="$(ask_one 'Include "when to verify & improve (nudge-driven)" section?' "y/n" "$INC_IMPROVE")"; INC_IMPROVE="${INC_IMPROVE:0:1}"
+INC_IMPROVE="$(ask_one 'Include "when to verify & improve" section?' "y/n" "$INC_IMPROVE")"; INC_IMPROVE="${INC_IMPROVE:0:1}"
 INC_TOOLS="$(ask_one 'Include "tools & MCP servers" section?' "y/n" "$INC_TOOLS")"; INC_TOOLS="${INC_TOOLS:0:1}"
 if [ "$INC_TOOLS" = "y" ]; then
   DO_SCAN="$(ask_one 'Scan this machine'\''s MCP servers and add usage rules?' "y/n" "n")"
@@ -1060,14 +1068,14 @@ echo "-- Optional sections --"
 INC_MEMORY="$(ask_one 'Include "look for a memory OS" section?' "y/n" "$INC_MEMORY")";       INC_MEMORY="${INC_MEMORY:0:1}"
 if [ "$INC_MEMORY" = "y" ]; then
   echo "  Where does your memory / notes live? This tailors what the agent looks for."
-  echo "    1) Local files or a memory OS on this machine (e.g. Hermes at ~/.hermes)"
+  echo "    1) Local files or a memory OS on this machine (a folder of notes, an Obsidian vault, …)"
   echo "    2) A notes app via its MCP server (e.g. Notion, Obsidian)"
   echo "    3) Both a local store and a notes app"
   echo "    4) Generic — don't name a specific store"
   case "$(ask_one 'Memory backend' "1/2/3/4" "4")" in
-    1) MEM_KIND=local; MEM_PATH="$(ask 'Path to your local memory store' "${MEM_PATH:-~/.hermes/}")";;
+    1) MEM_KIND=local; MEM_PATH="$(ask 'Path to your local memory store' "${MEM_PATH:-~/.ai-memory/}")";;
     2) MEM_KIND=mcp;   MEM_TOOL="$(ask 'Notes app name (as exposed by its MCP server)' "${MEM_TOOL:-Notion}")";;
-    3) MEM_KIND=both;  MEM_PATH="$(ask 'Path to your local memory store' "${MEM_PATH:-~/.hermes/}")"
+    3) MEM_KIND=both;  MEM_PATH="$(ask 'Path to your local memory store' "${MEM_PATH:-~/.ai-memory/}")"
                        MEM_TOOL="$(ask 'Notes app name (as exposed by its MCP server)' "${MEM_TOOL:-Notion}")";;
     *) MEM_KIND=generic;;
   esac

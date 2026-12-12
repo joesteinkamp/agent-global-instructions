@@ -29,7 +29,7 @@
 #     the team-role definitions the instructions spawn agents by name from.
 #   - hooks (install-hooks.sh):             per tool.
 #   - memory OS registry (setup-memory-os.sh): machine-wide — where session-survey
-#     lessons land (~/.ai/memory-os; detects Hermes, falls back to markdown).
+#     lessons land (~/.ai/memory-os; asks which store, defaults to markdown unattended).
 #   - settings/permissions (install-settings.sh): per tool (native model differs; see that script).
 #
 # Reverse it all with ./uninstall.sh.

@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Write the memoryOS registry — ~/.ai/memory-os — naming where session lessons
-# land on THIS machine. Lessons are captured from corrections the user makes
+# Write the memoryOS registry — ~/.ai/memory-os — naming the memory store agents
+# read before anything personal, and where session lessons land, on THIS machine. Lessons are captured from corrections the user makes
 # in-session; load-memory.sh reads them back at SessionStart. (A rating survey
 # used to write them and was removed on 2026-09-06 — see hooks/README.md.) Lessons always go to a LESSONS.md this project owns; a
 # store's own curated files (e.g. Hermes memories/MEMORY.md) are never touched.
 #
 #   ./setup-memory-os.sh            # detect, confirm interactively
-#   ./setup-memory-os.sh --yes      # take the detected/default store, no prompt
+#   ./setup-memory-os.sh --yes      # no prompt: a plain markdown store at ~/.ai-memory
+#                                   # (never a product it merely detected — nobody
+#                                   # is there to confirm that it's theirs)
 #   ./setup-memory-os.sh --force    # reconfigure even if the registry exists
 #
 # Types: hermes (~/.hermes → memories/LESSONS.md) · markdown (any dir) ·
@@ -36,25 +38,26 @@ if [ -f "$CFG" ] && [ -z "$force" ]; then
   exit 0
 fi
 
-# Detected default.
-if [ -d "$HOME/.hermes" ]; then def_type="hermes"; def_path="$HOME/.hermes"
-else def_type="markdown"; def_path="$HOME/.ai-memory"; fi
-
-type="$def_type"; path="$def_path"
+# Unattended (--yes, or no terminal): the neutral default. A detected product
+# is only ever offered to a person who can say whether it's theirs — a leftover
+# ~/.hermes from a tool someone tried once must not become the store every
+# session is told to read.
+type="markdown"; path="$HOME/.ai-memory"
 if [ -z "$yes" ] && [ -t 0 ]; then
-  echo "Where should session-survey lessons live (the machine's memoryOS)?"
-  echo "  1) $def_type at $def_path  (detected default)"
-  echo "  2) markdown — a plain directory (default ~/.ai-memory)"
-  echo "  3) obsidian — a vault directory"
-  echo "  4) notion — local markdown mirror; agent syncs via Notion MCP"
+  det=""; [ -d "$HOME/.hermes" ] && det=1
+  echo "Which memory store should agents read before anything personal (session lessons land there too)?"
+  echo "  1) markdown — a plain directory (default ~/.ai-memory)"
+  echo "  2) obsidian — a vault directory"
+  echo "  3) notion — local markdown mirror; agent syncs via Notion MCP"
+  if [ -n "$det" ]; then echo "  4) hermes at ~/.hermes  (found on this machine)"; fi
   printf 'Choice [1]: '
   read -r choice || choice=""
   case "${choice:-1}" in
-    1|"") ;;
-    2) type="markdown"; printf 'Directory [~/.ai-memory]: '; read -r p || p=""; path="${p:-$HOME/.ai-memory}";;
-    3) type="obsidian"; printf 'Vault path: '; read -r p || p=""
+    1|"") printf 'Directory [~/.ai-memory]: '; read -r p || p=""; path="${p:-$HOME/.ai-memory}";;
+    2) type="obsidian"; printf 'Vault path: '; read -r p || p=""
        [ -n "$p" ] || { echo "obsidian needs a vault path" >&2; exit 1; };  path="$p";;
-    4) type="notion";   printf 'Local mirror dir [~/.ai-memory]: '; read -r p || p=""; path="${p:-$HOME/.ai-memory}";;
+    3) type="notion";   printf 'Local mirror dir [~/.ai-memory]: '; read -r p || p=""; path="${p:-$HOME/.ai-memory}";;
+    4) [ -n "$det" ] || { echo "unknown choice: $choice" >&2; exit 1; }; type="hermes"; path="$HOME/.hermes";;
     *) echo "unknown choice: $choice" >&2; exit 1;;
   esac
 fi
@@ -62,7 +65,7 @@ case "$path" in "~/"*) path="$HOME/${path#\~/}";; esac
 
 mkdir -p "$(dirname "$CFG")"
 {
-  echo "# memoryOS registry — where session-survey lessons land on this machine."
+  echo "# memoryOS registry — the memory store agents read, and where session lessons land."
   echo "# Written by agent-global-instructions/setup-memory-os.sh; edit or re-run --force to change."
   echo "# MEMORYOS_TYPE: hermes | markdown | obsidian | notion"
   echo "MEMORYOS_TYPE=$type"

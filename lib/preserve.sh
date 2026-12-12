@@ -525,11 +525,35 @@ pv_counts() {  # $1 = base file  $2 = your file  $3 = class
   rm -f "$a" "$b"
 }
 
-# The base to diff your file against: what we last wrote, or (no ledger row)
-# the new version — the plan's pre-ledger fallback.
-pv_base_for() {  # $1 = dest  $2 = new content file
-  local id; id="$(pv_pathid "$1")"
-  if [ -f "$PV_STATE/base/$id" ]; then printf '%s\n' "$PV_STATE/base/$id"; else printf '%s\n' "$2"; fi
+# The base to diff your file against: what we last wrote; with no ledger row,
+# the shipped version of the source nearest to your file (so a pre-ledger copy
+# tuned from an old release counts only your lines as yours, not every line the
+# release has since changed); with no history either, the new version.
+pv_base_for() {  # $1 = dest  $2 = new content file  [$3 = repo-relative source]
+  local id near; id="$(pv_pathid "$1")"
+  if [ -f "$PV_STATE/base/$id" ]; then printf '%s\n' "$PV_STATE/base/$id"; return 0; fi
+  near="$(pv_nearest_shipped "$1" "${3:-${PV_CUR_REL:-}}")"
+  if [ -n "$near" ]; then printf '%s\n' "$near"; else printf '%s\n' "$2"; fi
+}
+
+# The version of $2 in this repo's history with the fewest differing lines from
+# $1, written to a temp file whose path is printed. Prints nothing when there's
+# no source, no git, or no history (a shallow clone).
+pv_nearest_shipped() {  # $1 = dest  $2 = repo-relative source
+  case "${2:-}" in ''|render:*) return 0;; esac
+  command -v git >/dev/null 2>&1 || return 0
+  local repo="${PV_REPO:-${DIR:-.}}" h t best="" bestn="" n out
+  t="$(mktemp "${TMPDIR:-/tmp}/aigi_near.XXXXXX")" || return 0
+  for h in $(git -C "$repo" log --all -m --format= --raw --no-abbrev -- "$2" 2>/dev/null | awk '{print $4}' | sort -u); do
+    case "$h" in 0000000000000000000000000000000000000000) continue;; esac
+    git -C "$repo" cat-file blob "$h" > "$t" 2>/dev/null || continue
+    n="$({ diff "$t" "$1" || true; } | grep -c '^[<>]' || true)"
+    if [ -z "$bestn" ] || [ "$n" -lt "$bestn" ]; then bestn="$n"; best="$h"; fi
+  done
+  rm -f "$t"
+  [ -n "$best" ] || return 0
+  out="$(mktemp "${AIGI_RUN_DIR:-${TMPDIR:-/tmp}}/near.XXXXXX")" || return 0
+  git -C "$repo" cat-file blob "$best" > "$out" 2>/dev/null && printf '%s\n' "$out"
 }
 
 # The checkout whose extras.local.md receives lines routed from ~/AGENTS.md:
@@ -556,7 +580,7 @@ pv_append_blocked() {  # $1 = class  $2 = dest  $3 = new content file
 # version: both would then be in force and could disagree (§6's known risk).
 pv_contradictions() {  # $1 = added-lines file  $2 = new content file
   local h
-  sed -n 's/^[[:space:]]*[-*] \*\*\([^*]*\)\*\*.*/\1/p' "$1" | while IFS= read -r h; do
+  sed -n -E 's/^[[:space:]]*([-*]|[0-9]+\.) \*\*([^*]*)\*\*.*/\2/p' "$1" | while IFS= read -r h; do
     [ -n "$h" ] || continue
     if grep -qF -- "**$h**" "$2" && ! grep -qxF -- "$(grep -F -- "**$h**" "$1" | head -n 1)" "$2"; then
       echo "  check: your kept rule \"$h\" also appears in the new version — make sure they agree" >&2
@@ -668,6 +692,7 @@ pv_do_replace() {  # $1 = class  $2 = new content file  $3 = dest  $4 = rel
 # playbook), or routed into extras.local.md and re-rendered (~/AGENTS.md).
 pv_do_append() {  # $1 = class  $2 = new content file  $3 = dest  $4 = rel
   local why added out base
+  PV_CUR_REL="${4:-}"
   why="$(pv_append_blocked "$1" "$3" "$2")"
   if [ -n "$why" ]; then echo "  can't append to $3 ($why) — replacing instead" >&2; pv_do_replace "$@"; return; fi
   base="$(pv_base_for "$3" "$2")"
@@ -730,6 +755,7 @@ pv_park() {  # $1 = class  $2 = new content file  $3 = dest  $4 = rel
 pv_write() {  # $1 = class  $2 = new content file  $3 = dest  [$4 = repo-relative source]
   local class="$1" src="$2" dest="$3" rel="${4:-}" new
   PV_ACTION=""; PV_SAVED=""; PV_VERDICT=""; PV_AI=""
+  PV_CUR_REL="$rel"
   pv_planning || pv_lock || return 1
   pv_run_init || return 1
   if [ -L "$dest" ]; then
@@ -832,7 +858,7 @@ pv_resolve_parked() {
   echo "" >&2
   echo "== $n file(s) you edited — what should the installer do? ==" >&2
   while IFS="$(printf '\t')" read -r id dest class rel blob ai; do
-    new="$AIGI_RUN_DIR/parked/$id"; [ "$rel" = - ] && rel=""
+    new="$AIGI_RUN_DIR/parked/$id"; [ "$rel" = - ] && rel=""; PV_CUR_REL="$rel"
     PV_VERDICT=CUSTOM; PV_SAVED=""; PV_AI="$ai"; [ "$ai" = - ] && PV_AI=""
     if [ ! -f "$dest" ] || [ "$(pv_blob "$dest")" != "$blob" ]; then
       echo "  $dest changed while the install ran — left alone; run ./install.sh again" >&2
