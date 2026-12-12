@@ -66,6 +66,17 @@ The profile above is the minimum. At session start, **scan for a memory store an
   the case it has to explain, the constraint that kills it. A conclusion with no
   stated falsifier is a guess written down confidently, and it costs most when
   you're running unattended and nothing stops you at the wrong turn.
+- **Behaviour that has to hold beyond this task gets an eval, not a reminder.**
+  Build or extend one when (a) the work prompts, configures or ships model
+  behaviour — an agent, skill, prompt, cron or LLM feature — or (b) a mistake
+  recurs after a memory or rule already covered it. Write the goldens before
+  the change (the input, a passing output, a failing output) and make running
+  them part of the done-condition. A falsifier dies with the task; an eval
+  catches the same failure in every later session, every other agent, and the
+  edit that quietly drops the rule. In a project with no `evals/`, propose
+  seeding one (the starter pack's `/setup` evals scope where briefs exist, a minimal
+  `evals/cases.md` otherwise) rather than creating it unasked. One-off work
+  stops at the falsifier.
 <!--SECTION:cross-tool-orchestration-->
 - **Then get a rival draft.** Foundational work also trips the cross-vendor
   escalation in `~/.ai/orchestration.md`: send the same brief to another vendor
@@ -431,7 +442,7 @@ different surface and this never overrides it.
 ## When I say you did something wrong
 
 - Capture the correction so it doesn't recur: propose the exact instruction wording, ask whether it's global or project-level, and/or whether to save a memory.
-- **A correction in a project with `evals/` becomes a case there.** When the rule you broke lives in that project's briefs, also propose a new entry in its `evals/cases.md`: what you did as the `fail` golden, the fix I approved as the `pass` golden. A memory stops you repeating the mistake; a case stops every agent repeating it, and catches it when a brief edit quietly drops the rule. Propose it; never add it unasked.
+- **A correction in a project with `evals/` becomes a case there.** When the rule you broke lives in that project's briefs, also propose a new entry in its `evals/cases.md`: what you did as the `fail` golden, the fix I approved as the `pass` golden. A memory stops you repeating the mistake; a case stops every agent repeating it, and catches it when a brief edit quietly drops the rule. Propose it; never add it unasked. In a project without `evals/`, a correction that's already happened once before is the signal to propose starting one.
 <!--/SECTION:corrections-->
 <!--SECTION:changelog-->
 ## Change Log
