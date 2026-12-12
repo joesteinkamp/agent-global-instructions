@@ -12,6 +12,9 @@
 # On a real conflict (or a dirty integration tree) it leaves integration at the
 # last clean commit, never guesses a resolution, and drops a
 # .converge-conflict-<branch> marker for you (or an integrator agent) to resolve.
+# An agent resolves one only when both sides are agent commits and the merged
+# result passes the project's checks with no regression (see the resident
+# "Resolve a conflict between agents" rule); anything else waits for a human.
 set -uo pipefail
 
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 \
@@ -54,8 +57,11 @@ while true; do
   for b in "${BRANCHES[@]:-}"; do
     [ -n "$b" ] || continue
     git rev-parse --verify --quiet "$b" >/dev/null 2>&1 || continue
-    git merge-base --is-ancestor "$b" HEAD 2>/dev/null && continue   # already merged
-    if git merge --no-edit "$b" >/dev/null 2>&1; then
+    # Already merged (including a conflict someone resolved by hand): clear its marker.
+    git merge-base --is-ancestor "$b" HEAD 2>/dev/null && { rm -f ".converge-conflict-${b//\//-}"; continue; }
+    # The Agent: trailer marks this merge as agent work, so `swarm provenance`
+    # doesn't mistake an automatic merge for the user's.
+    if git merge --no-edit -m "Merge $b" -m "Agent: converge" "$b" >/dev/null 2>&1; then
       echo "$(date +%H:%M:%S)  merged  $b"
       rm -f ".converge-conflict-${b//\//-}"
     else

@@ -40,8 +40,8 @@ the panel runs. Invocation still requires my explicit ask (backgrounding changes
 1. Scope the changes and decide whether they touch UI.
 2. Spin up the review team **in parallel** — one subagent per lens (Task/Agent tool).
    **Leave these subagents unnamed.** This review collects what each lens returns, and where agent
-   teams are enabled a *named* subagent launches as a teammate instead — a teammate reports only that
-   it went idle, without its output, so a named lens would silently return nothing here. Unnamed
+   teams are enabled a *named* subagent launches as a teammate instead — its answer arrives later as an
+   idle notification, not as the tool's result, so a named lens returns nothing to collect here. Unnamed
    subagents return their results normally whether or not teams are on. The lenses:
    - **Technical architect** — structure, coupling, boundaries, risk, missing abstractions.
    - **Back-end engineer** — correctness, data handling, error paths, performance.

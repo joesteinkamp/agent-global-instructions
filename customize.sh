@@ -796,6 +796,27 @@ write_global() {
         && [ "$PV_ACTION" = removed ] && echo "  removed ~/.local/bin/lm (INC_LOCAL_MODELS=n)"
     fi
   fi
+  # Swarm backlog shim: the shared task list for a run of parallel agents. Not
+  # behind a section toggle: the playbooks that point at it (INC_TEAMS,
+  # INC_ORCHESTRATION) can be switched off, but the shim is inert without them
+  # — nothing runs it unless an agent is told to — so it is installed
+  # regardless and there is no toggle-off removal here. uninstall.sh removes
+  # it. Same protection as `lm`: a foreign `swarm` binary is never replaced.
+  if [ -f "$DIR/swarm" ]; then
+    [ -n "$planning" ] || mkdir -p "$HOME/.local/bin"
+    if [ -e "$HOME/.local/bin/swarm" ] && ! grep -q 'agent-global-instructions' "$HOME/.local/bin/swarm" 2>/dev/null; then
+      echo "  note: ~/.local/bin/swarm is not ours (no agent-global-instructions marker) — left alone"
+    elif pv_write shim "$DIR/swarm" "$HOME/.local/bin/swarm" swarm; then
+      case "$PV_ACTION" in
+        current) echo "  ok ~/.local/bin/swarm (up to date)";;
+        created|updated|replaced-custom)
+          chmod 0755 "$HOME/.local/bin/swarm" 2>/dev/null || true
+          echo "  wrote ~/.local/bin/swarm (swarm backlog shim)";;
+      esac
+    fi
+    command -v swarm >/dev/null 2>&1 \
+      || echo "  (note: ~/.local/bin is not on PATH — add it so 'swarm' is invocable)"
+  fi
   # Record which AI CLIs exist right now, so sessions read one file instead of
   # re-probing every time (the cross-tool delegation roster). Regenerable
   # metadata — refreshed on every install/--global, left in place on uninstall.
