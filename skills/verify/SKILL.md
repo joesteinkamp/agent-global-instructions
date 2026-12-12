@@ -109,8 +109,10 @@ up**. Grade A–F; an **A** means you'd ship it proudly, not merely that it work
 as, and have each of the others — the more independent vendors the better — take the stated goal + the diff
 and independently
 grade **Goal fit** headless, with writes scoped to a context dir it reports into — the repo stays read-only
-to it (e.g. `codex exec "…" --skip-git-repo-check --sandbox workspace-write --cd ~/.ai-context/<repo>-verify`, `agy -p "…" --mode
-accept-edits --add-dir <repo> --add-dir ~/.ai-context/<repo>-verify`, naming the repo as its working directory in the prompt; read its full verdict from the file it writes there,
+to it (e.g. `codex exec "…" --skip-git-repo-check --sandbox workspace-write --cd ~/.ai-context/<repo>-verify`, `cd <repo> && agy --add-dir ~/.ai-context/<repo>-verify
+--disable-slash-commands --output-format json -p "…"` in agy's default mode — never `--mode accept-edits`, which lets it
+write into the repo — with the headless rules from `~/.ai/orchestration.md` (Isolation & sandboxing) opening the
+prompt and the repo named as its working directory; read its full verdict from the file it writes there,
 not just stdout), prompted to find where the
 work falls short. Where its grade differs from yours, report both and say why — don't average the
 disagreement away. A `strong`-tier local model (`~/.ai/local-models` + the `lm` shim, if present) may add
@@ -122,15 +124,14 @@ List where the work **diverges from the briefs**, and for each call it: **intent
 advanced past the docs → name the doc + section to update) or **drift** (an unintended regression against
 still-valid intent → a defect). This is how the project stays honest as code outruns documentation.
 
-### 5. Report inline, offer the artifact
-Inline by default: the **overall product grade**, the per-dimension grades each with one line of evidence,
-the top gaps holding the grade down, and the docs-to-update list. Keep it tight — the scorecard, not a
-screenshot dump.
-Offer the **HTML artifact** — the visual evidence (responsive contact sheet, visual-regression
-before/afters, design diffs, console logs) doesn't fit in chat, so offer to write
-`verify/<slug>-YYYY-MM-DD/` (`report.html`, self-contained, plus the raw `screenshots/`) and serve it per my
-preview method (headless → static server on `0.0.0.0`, verify 200, hand me the URL; keep it running).
-Produce it only if I say yes, or right away if I asked for the report up front.
+### 5. Report as an HTML artifact
+The report is an artifact, not chat. Write `verify/<slug>-YYYY-MM-DD/` (`report.html`, self-contained, plus
+the raw `screenshots/`): the **overall product grade**, the per-dimension grades each with one line of
+evidence, the top gaps holding the grade down, the docs-to-update list, and the visual evidence (responsive
+contact sheet, visual-regression before/afters, design diffs, console logs). Attended, serve it per my
+preview method (headless → static server on `0.0.0.0`, verify 200, hand me the URL; keep it running while I
+review). Unattended (a goal or loop turn, a scheduled or headless run), start no server — give the path.
+In chat, give only the grade, the top gaps in a line each, and the link.
 
 ### 6. Prepare to act
 Turn the gaps into a prioritized, ready-to-apply plan — each with `file:line` (or the doc to update), the

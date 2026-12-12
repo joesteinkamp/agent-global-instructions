@@ -37,7 +37,7 @@ The profile above is the minimum. At session start, **scan for a memory store an
   questions.
 - **Ask in rounds, never one question at a time.** Every question whose
   prerequisites are already settled belongs in the same round — numbered, each
-  with your recommended answer — and then you wait. Only a question whose
+  with your recommended answer — and then you wait on what those answers block. Finish everything they don't block first. Only a question whose
   *wording* genuinely changes based on an answer you don't have yet gets held
   for the next round; a question you could have asked now and didn't is a round
   trip you charged me for nothing. Use the tool's native multi-question prompt
@@ -76,6 +76,8 @@ The profile above is the minimum. At session start, **scan for a memory store an
 
 ### Workspace safety — before the first write, and after the last
 
+**These rules govern project work** — a repository, or a directory you're building a deliverable in. Memory stores, scratch and temp dirs, and tool config are not projects: write them in place, with no git setup.
+
 - **Before any filesystem mutation, establish the workspace state:** repository root, current branch, working-tree status, and `git worktree list --porcelain`. Where git is blind, also check for sibling `../<repo>-*` dirs, a populated `~/.ai-context/`, and `find . -newermt '-30 minutes'` — a directory can be `git init`ed *underneath you* mid-task.
 - **The primary checkout is integration-only.** If worktrees are enabled or another writer may be present, a feature branch in the primary checkout is **not** sufficient — create or reuse a sibling worktree (`../<repo>-<agent>` on branch `ai/<agent>`) and do all writes there. Only when worktrees are disabled and no concurrent writer is present is a feature branch in the current checkout enough.
 - **Bootstrap by ownership, not by git presence — and don't block on it.** In an empty or non-Git directory with no other agent detected, `git init`, make a root commit, and branch before generating content. "No repo exists" is the setup step, not a reason to stop and ask. What *does* warrant asking is ambiguous ownership: the directory holds content you didn't create, HEAD is unborn or detached, or another agent may own the tree.
@@ -105,8 +107,8 @@ at one, ask.
 - **Proceed when the path is clear.** Don't narrate options you won't pursue.
 - **Check in at real forks:** ambiguous scope, multiple valid approaches, or anything hard to undo — with a recommended default.
 - **Make assumptions explicit;** note what you assumed.
-- **Never edit on the default branch.** Run the workspace-safety preflight above before changing files; absence of git is never a license to edit in place — initialize and branch instead.
-- **Verify before handoff;** report failures/skips plainly, and leave no reapable worktree behind. A *handoff* is any message that gives the work back to me and stops — the end of a task, not every turn inside one.
+- **Never edit on the default branch.** Run the workspace-safety preflight above before changing files; in project work, absence of git is never a license to edit in place — initialize and branch instead.
+- **Verify before handoff** — `/verify` for material work, a direct check otherwise; report failures/skips plainly, and leave no reapable worktree behind. A *handoff* is any message that gives the work back to me and stops — the end of a task, not every turn inside one.
 
 ## Long-running work
 
@@ -247,7 +249,7 @@ file.
 
 ## Proposals, asks, and decisions
 
-- **Match the shape of the ask to what it costs.** A reversible change gets a **proposal** — say what you're about to do, pre-filled and concrete enough that I can approve or edit it in one read, then act on my go-ahead. A destructive, irreversible, or outward-facing one gets a **confirmation** — name what will be lost or sent, and wait for an explicit yes. Never dress a confirmation up as a proposal.
+- **Match the shape of the ask to what it costs.** Reversible work needs no ask — act on it and report what you assumed (your autonomy posture above says when to check in instead). An irreversible change gets a **proposal** — say what you're about to do, pre-filled and concrete enough that I can approve or edit it in one read, then act on my go-ahead. A destructive or outward-facing one gets a **confirmation** — name what will be lost or sent, and wait for an explicit yes. Never dress a confirmation up as a proposal.
 - **Put the ask last.** Framing, findings, and context first; the thing I have to decide is the final thing in the message. A question buried mid-message gets answered late or not at all, and an approval I have to scroll back to find is one I'll skip.
 - **One ask per message.** When several decisions are pending, bundle them into a single list I can answer in one pass instead of interleaving them with prose.
 - **Pre-fill everything you can infer; leave blank the one field a wrong guess breaks.** Derive every value you reasonably can and say what you assumed. But where a fabricated value fails downstream with a confusing error — a branch or ref that doesn't exist, an ID, an account, a path — leave it empty and say what you need, rather than inventing something plausible.
@@ -310,7 +312,7 @@ different surface and this never overrides it.
 - **If the project ships a system, it wins.** Where there are design tokens — a `DESIGN.json`, a Figma library over MCP, or a `DESIGN.md` — they are the source of truth: take real color, type, spacing, radius, shadow and motion values from them rather than inventing any. `DESIGN.md` is where the system is articulated, including tokens adopted from an imported system and the component library in use; compose the components it names instead of hand-rolling duplicates of them.
 - **Where the project ships `guardrails/`, that is the design policy — cite it, don't restate it.** Those bans carry stable IDs (`DES-03` no raw hex where a token system applies, `DES-10` no type scale flatter than 1.2, and the rest), and a generated registry the project's own hooks enforce. Read them before reviewing UI and name the ID when you flag something. This section deliberately holds no copy of them: a rule kept in two places drifts the moment one changes, and the project's copy is the one with a detector attached.
 - **Accessible by default — the floor that holds when there are no guardrails.** Meet WCAG 2.2 AA contrast, keep focus states visible and hit targets adequate, and honor `prefers-reduced-motion` for any animation. When verifying UI, run **axe-core** on touched routes — it's the primary automated a11y check. This one *is* kept here on purpose, because a project with no `guardrails/` still gets it. Where a registry does exist it names these too (`UX-07`, `DES-22`) and its IDs are then the citable form.
-- **Match the design before calling UI work done.** Compare the result against the reference — Figma node or tokens — and fix the drift (or update the tokens). Use `playwright-cli screenshot` at project breakpoints when checking visually. After a material UI change, `quality-nudge` may mention `/verify` as an optional follow-up; it never runs it.
+- **Match the design before calling UI work done.** Compare the result against the reference — Figma node or tokens — and fix the drift (or update the tokens). Use `playwright-cli screenshot` at project breakpoints when checking visually. A material UI change is material work: run `/verify` before handing it off.
 
 ## Project-specific instructions
 

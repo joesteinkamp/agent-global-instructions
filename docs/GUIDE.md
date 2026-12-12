@@ -51,8 +51,9 @@ Independent parts — use any subset; `./install.sh` wires them all:
    team for *taste* (`/improve`, "could it be better?") and an evidence-based
    *verification* pass (`/verify`, "is it correct & true to spec?") that runs the
    change, drives it in a browser, and checks it against your project briefs.
-   Both are explicit-only; one conservative Stop hook can mention them as
-   optional follow-ups after a material code change, but never runs them.
+   `/verify` runs on the agent's own initiative before material work is handed
+   off; `/improve` is explicit-only. One conservative Stop hook mentions them
+   after a material code change, but never runs either.
 5. **Settings** (per tool) — a client-enforced permissions layer mapped to each
    tool's native model (Claude & Cursor deny rules, Codex sandbox + approval)
    that backs up the guard hooks with rules the model can't bypass.
@@ -134,8 +135,8 @@ every option:
   Cursor). The install seeds `~/.claude/loop.md` (bare `/loop`'s default
   maintenance prompt, seed-only) and wires the `autonomy-reminder` SessionStart
   hook.
-- **Where your memory lives** — a local file/db store (e.g. Hermes at
-  `~/.hermes/`), a notes app over MCP (e.g. Notion, Obsidian), both, or
+- **Where your memory lives** — a local file/db store (e.g. a notes folder at
+  `~/.ai-memory/`), a notes app over MCP (e.g. Notion, Obsidian), both, or
   generic. Set non-interactively with `MEM_KIND` + `MEM_PATH` / `MEM_TOOL` (or
   override the bullets via `MEM_BLOCK`).
 - **Which sections to include** — memory-OS discovery, agent teams,
@@ -254,7 +255,7 @@ present and skipping gracefully otherwise. Full detail in
 | `log-tool` | every tool call | **Observability** — append one JSONL record per tool event (secrets redacted, log is `0600`). |
 | `quality-nudge` | turn end | Emit at most one **non-blocking advisory** for a material code diff (default ≥4 files or ≥120 lines). Small, docs-only, and artifact-only diffs stay quiet. The note may mention relevant optional verification/review and the Change Log gate, but cannot auto-run a workflow or continue the turn. Claude + Codex + Cursor (Cursor: `followup_message` on `stop` with `loop_limit:1`). |
 | `worktree-reap` | turn end | Remove the worktrees whose branches are **provably merged** — ancestry, or the forge reporting the PR merged (a squash merge fails ancestry and is merged anyway) — then emit one **non-blocking advisory** naming what it reaped and what it left, and why. Nothing is forced: the current, primary, locked, dirty and unmerged trees survive. Rate-limited per repo (`WORKTREE_REAP_MIN_INTERVAL`, default 900s); `WORKTREE_REAP` switches it between `auto`, `advise` and `off`. Also installed as the tool-agnostic CLI `~/.ai/worktree-sweep.sh --sweep [--apply]` — dry run unless `--apply` — which `/sync` and `/worktrees` call. Claude + Codex + Cursor. |
-| `load-memory` | session start | Surface your out-of-tool memory stores (Hermes `~/.hermes/`, OpenClaw, project `MEMORY.md`/`memory/`) so the agent reads them first. Claude + Codex + Cursor; silent when none exist. |
+| `load-memory` | session start | Surface your out-of-tool memory stores (the store registered in `~/.ai/memory-os`, plus a project `MEMORY.md`/`memory/`; it never probes for a product's directory) so the agent reads them first. Claude + Codex + Cursor; silent when none exist. |
 | `precompact-archive` | before compaction | Archive the raw transcript to `~/.ai-logs/transcripts/` before Claude compacts, plus a `PreCompact` audit record. Claude only; never blocks. |
 | `log-session-end` | session end | Append a `SessionEnd` record (with the end reason) to the audit log, closing the trail. Claude only. |
 | `autonomy-reminder` | session start | Remind the agent that the tool has two long-run primitives — `/goal <condition>` for a terminal end state, `/loop` for a recurring check — so ongoing work gets one of them with a done-condition instead of a "next steps" handoff. Advisory context only. Wired under both autonomy postures, like the long-autonomy section it reinforces. Claude + Codex + Cursor — every tool with SessionStart context injection (Codex shares Claude's wire shape); Antigravity has none, so the hook exits silently there. |

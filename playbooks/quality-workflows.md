@@ -2,7 +2,7 @@
 
 On-demand mechanics, installed to `~/.ai/quality-workflows.md` by
 `customize.sh --global`. The resident instructions (`~/AGENTS.md`) keep the
-gates — explicit-only, verify blocks handoff — and point here for how the
+gates — `/improve` explicit-only, `/verify` run on material work and blocking handoff — and point here for how the
 workflows actually run. **Read this before running `/verify` or `/improve`,
 or before suppressing a `quality-nudge` advisory.**
 
@@ -19,13 +19,14 @@ Default panel — technical architect, back-end engineer, front-end engineer, pl
 ## The `quality-nudge` advisory
 
 - **When an advisory appears:** mention only the relevant option in the handoff. Don't run it, block completion, or make the user dismiss it. A quiet hook is not something to second-guess.
-- **Applying changes the user already approved** — the fixes/improvements from a prior verify or improve pass ("yes, do those"): just make them and confirm. **Don't re-run** verify/improve on the result — that review already happened, and re-running loops. Suppress the one advisory turn with the marker below.
+- **Applying changes the user already approved** — the fixes/improvements from a prior verify or improve pass ("yes, do those"): just make them and confirm. **Don't re-run** the pass they came from — that review already happened, and re-running loops. (`/verify` re-grades the dimensions its own fixes touch; `/improve` fixes that add up to material work still get one `/verify`.) Suppress the one advisory turn with the marker below.
 - **Skip marker:** `d="${AI_NUDGE_STATE:-$HOME/.ai-logs}"; k="$(printf '%s' "$PWD" | cksum | cut -d' ' -f1)"; mkdir -p "$d"; touch "$d/.nudge-skip-quality.$k"`
 
 ## The refuter runs pre-emit, and it scores
 
-`/verify` and `/improve` are explicit-only: they run when the user asks, never on
-the agent's initiative. The `refuter` role is **not** one of them and must not
+`/improve` is explicit-only: it runs when the user asks, never on the agent's
+initiative. `/verify` runs on the agent's initiative before material work is
+handed off. The `refuter` role is **not** a quality workflow and must not
 become one — it runs **pre-emit**, before a claim reaches a handoff, as part of
 producing the work rather than as a review of it. Spawning a refuter is not
 starting a quality workflow, and it never needs the user's ask.
