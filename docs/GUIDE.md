@@ -40,7 +40,7 @@ Independent parts — use any subset; `./install.sh` wires them all:
    per-tool instruction files. *Advice* the assistant should follow.
 2. **Skills** — workflow shortcuts for repeatable work: the design-team skills
    (`/critique`, `/figma-parity`, `/handoff`, `/research-synthesis`,
-   `/one-on-one`, `/team-digest`) and the engineering ones (`/ship`, `/sync`,
+   `/one-on-one`, `/team-digest`) and the engineering ones (`/pr`, `/sync`,
    `/worktrees`, `/grill-me`, `/improve`, `/verify`, `/update-model-routing`),
    plus the vendored `/ux-audit`.
 3. **Guardrails & observability** (hooks) — auto-format, block edits to
@@ -193,7 +193,7 @@ left behind.
 
 | Skill | Does |
 |---------|------|
-| `/ship` | Tidy gate (format/lint/test, stop if broken) → move off the default branch if that's where the work sits (**it never pushes the default directly**) → stage → commit → push → open the PR/MR, then **merge only on your explicit go-ahead** (squash, delete branch, return to default), then reap the merged local branch and the worktree it lived in. Works with GitHub (`gh`) or GitLab (`glab`). The all-in-one. |
+| `/pr` | Tidy gate (format/lint/test, stop if broken) → move off the default branch if that's where the work sits (**it never pushes the default directly**) → **review the change in a separate context** and fix the real problems → stage → commit → push → open the PR/MR → **tend it**: fix CI failures this change caused, reply on review threads it acted on, merge the base in to clear conflicts (never rebases or force-pushes; three pushes per cause at most; a `/loop /pr --watch <n>` carries it past the turn) → **merge only on your explicit go-ahead** (squash, delete branch), then reap the merged local branch and the worktree it lived in. Works with GitHub (`gh`) or GitLab (`glab`). The all-in-one. |
 | `/sync` | Fetch + rebase the current branch on the latest default branch, then sweep the worktrees whose branches that fetch just proved merged. |
 | `/worktrees` | One worktree per parallel agent (`ai/<agent>`), converged into a single integration tree a lone dev server watches — several models, near-live. Pairs with `converge.sh`. Tears each tree down once its branch is **proven merged**; dirty, unmerged, locked and current trees are reported, never forced. |
 | `/grill-me` | A relentless interview to sharpen a plan or design before you build it — asked in rounds rather than one at a time, recommended answers offered, environment facts looked up rather than asked, nothing acted on until we reach a shared understanding. |
@@ -331,7 +331,7 @@ point polishing a change that doesn't render).
   finished can't gate. `/verify --bg` is the escape hatch for long runs:
   snapshot-pinned and materialized in a disposable worktree at that SHA (verify
   runs code, so it grades a real frozen tree, not the moving one), marked by a
-  durable `PENDING.md` open-gate file `/ship` refuses to ship past, and tied to
+  durable `PENDING.md` open-gate file `/pr` refuses to ship past, and tied to
   a done-condition the handoff waits on (deferred, never fire-and-forget),
   booting any server it needs on a port that doesn't collide with the live one.
 - **`quality-nudge`** (Stop hook — Claude, Codex, Cursor) emits one advisory after a

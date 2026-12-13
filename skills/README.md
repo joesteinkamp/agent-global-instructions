@@ -8,7 +8,7 @@ Install them with `../install-skills.sh` (all tools) or
 
 | Skill | What it does |
 |---------|--------------|
-| `/ship` | Tidy gate (format/lint/test, stop if broken) → move off the default branch if that's where the work sits (**it never pushes the default directly**) → stage → commit → push → open the PR/MR, then **merge only on your explicit go-ahead** (squash, delete branch, return to default), then reap the merged local branch and the worktree it lived in. Works with GitHub (`gh`) or GitLab (`glab`). The all-in-one. |
+| `/pr` | Tidy gate (format/lint/test, stop if broken) → move off the default branch if that's where the work sits (**it never pushes the default directly**) → **review the change in a separate context** and fix the real problems → stage → commit → push → open the PR/MR → **tend it**: fix CI failures this change caused, reply on review threads it acted on, merge the base in to clear conflicts (never rebases or force-pushes; three pushes per cause at most; a `/loop /pr --watch <n>` carries it past the turn) → **merge only on your explicit go-ahead** (squash, delete branch), then reap the merged local branch and the worktree it lived in. Works with GitHub (`gh`) or GitLab (`glab`). The all-in-one. |
 | `/sync` | Fetch + rebase the current branch on the latest default branch, then sweep the worktrees whose branches that fetch just proved merged. |
 | `/worktrees` | Set up one git worktree per parallel agent (`ai/<agent>` branches) and converge them into a single integration tree a lone dev server watches — so several models' changes show up near-live. Pairs with `converge.sh`. Tears each tree down once its branch is **proven merged** — dirty, unmerged, locked and current trees are reported, never forced; `~/.ai/worktree-sweep.sh --sweep` does the same machine-wide (dry run; `--apply` to act). |
 | `/grill-me` | A relentless interview to sharpen a plan or design before you build it — asked in rounds rather than one at a time, recommended answers offered, facts looked up rather than asked, nothing acted on until we reach a shared understanding. |
@@ -28,8 +28,8 @@ skills in this directory: they install for everyone, not with the design group
 below, and each one names the inputs and connected sources it found and the
 ones it didn't.
 
-Most take optional input, e.g. `/ship fix login redirect` uses that as the
-commit message / PR title. In Codex, write `$ship fix login redirect`.
+Most take optional input, e.g. `/pr fix login redirect` uses that as the
+commit message / PR title. In Codex, write `$pr fix login redirect`.
 
 **The design group** (`/ux-audit`) installs by default for everyone;
 `--no-design` (or `INC_DESIGN=n`, asked of `customize.sh --design-group`) forces

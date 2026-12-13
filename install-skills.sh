@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install the portable workflow skills into every skill-capable tool so they run
-# as /ship, /sync, /improve, /ux-audit (Codex: $ship …) everywhere.
+# as /pr, /sync, /improve, /ux-audit (Codex: $pr …) everywhere.
 #
 #   ./install-skills.sh                     # all tools
 #   ./install-skills.sh claude cursor       # just these tools
@@ -149,7 +149,7 @@ remove_legacy_commands() {  # $1 = commands dir
     if [ "$want_design" = keep ]; then
       case " $DESIGN_SKILLS " in *" $name "*) continue;; esac
     fi
-    # Through the ledger: a file named like a skill (ship.md, critique.md) may
+    # Through the ledger: a file named like a skill (pr.md, critique.md) may
     # be your own command, so one we never shipped — and every old .bak.*,
     # which held a version you'd edited — is saved before it's removed.
     for f in "$dir/$name.md" "$dir/$name.md".bak.*; do

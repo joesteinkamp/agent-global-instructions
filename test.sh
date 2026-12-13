@@ -811,7 +811,7 @@ if command -v jq >/dev/null 2>&1; then
   fi
   rm -f "$LTL"; unset LTL
   if HOME="$SMOKE" bash "$DIR/install-skills.sh" >/dev/null 2>&1 \
-     && [ -L "$SMOKE/.claude/skills/ship" ]; then
+     && [ -L "$SMOKE/.claude/skills/pr" ]; then
     ok "install-skills links the skills"
   else
     bad "install-skills links the skills"
@@ -1327,7 +1327,7 @@ PYEOF
   HOME="$SMOKE" bash "$DIR/uninstall.sh" claude >/dev/null 2>&1
   if ! jq -e '(.hooks // {}) | (has("SessionStart") or has("PreCompact") or has("SessionEnd"))' "$SMOKE/.claude/settings.json" >/dev/null 2>&1 \
      && ! jq -e '(.permissions // {}) | has("deny")' "$SMOKE/.claude/settings.json" >/dev/null 2>&1 \
-     && [ ! -e "$SMOKE/.claude/skills/ship" ]; then
+     && [ ! -e "$SMOKE/.claude/skills/pr" ]; then
     ok "uninstall strips hooks, permissions, and skill links"
   else
     bad "uninstall strips hooks, permissions, and skill links"
@@ -1342,7 +1342,7 @@ PYEOF
   mkdir -p "$SMOKE2/.ai-logs"; echo "stale" > "$SMOKE2/.ai-logs/ai-clis"
   if HOME="$SMOKE2" AIGI_NO_PROBE=1 bash "$DIR/install.sh" --yes --no-design claude >/dev/null 2>&1 </dev/null \
      && jq -e '.permissions.deny and .hooks.SessionStart' "$SMOKE2/.claude/settings.json" >/dev/null 2>&1 \
-     && [ -L "$SMOKE2/.claude/skills/ship" ] \
+     && [ -L "$SMOKE2/.claude/skills/pr" ] \
      && [ ! -e "$SMOKE2/.claude/skills/ux-audit" ] \
      && [ -f "$SMOKE2/AGENTS.md" ] \
      && [ ! -L "$SMOKE2/.claude/CLAUDE.md" ] && grep -qF '@~/AGENTS.md' "$SMOKE2/.claude/CLAUDE.md" \
@@ -1514,24 +1514,24 @@ PY
   # name twice — command files and their backups, copied Codex ports — while
   # the user's own command and a hand-made Codex skill survive.
   SK="$(mktemp -d)"
-  mkdir -p "$SK/.claude/commands" "$SK/.cursor/commands" "$SK/.codex/skills/ship" "$SK/.codex/skills/tidy" "$SK/.codex/skills/mine"
+  mkdir -p "$SK/.claude/commands" "$SK/.cursor/commands" "$SK/.codex/skills/pr" "$SK/.codex/skills/tidy" "$SK/.codex/skills/mine"
   for d in claude cursor; do
-    echo old > "$SK/.$d/commands/ship.md"; echo old > "$SK/.$d/commands/ship.md.bak.Ab12Cd"
+    echo old > "$SK/.$d/commands/pr.md"; echo old > "$SK/.$d/commands/pr.md.bak.Ab12Cd"
     echo old > "$SK/.$d/commands/ux-audit.md"; echo mine > "$SK/.$d/commands/mycustom.md"
   done
-  printf -- '---\nname: "ship"\n---\n\n<!-- GENERATED from commands/ship.md by render-commands.sh — do not edit. -->\n' > "$SK/.codex/skills/ship/SKILL.md"
-  echo old > "$SK/.codex/skills/ship/SKILL.md.bak.Ab12Cd"
+  printf -- '---\nname: "pr"\n---\n\n<!-- GENERATED from commands/pr.md by render-commands.sh — do not edit. -->\n' > "$SK/.codex/skills/pr/SKILL.md"
+  echo old > "$SK/.codex/skills/pr/SKILL.md.bak.Ab12Cd"
   printf -- '<!-- GENERATED from commands/tidy.md by render-commands.sh -->\n' > "$SK/.codex/skills/tidy/SKILL.md"
   echo MINE > "$SK/.codex/skills/mine/SKILL.md"
   HOME="$SK" "$DIR/install-skills.sh" --design claude codex cursor >/dev/null 2>&1
   mg_ok=1
   for d in claude cursor; do
-    [ -e "$SK/.$d/commands/ship.md" ]          && mg_ok=0
-    [ -e "$SK/.$d/commands/ship.md.bak.Ab12Cd" ] && mg_ok=0
+    [ -e "$SK/.$d/commands/pr.md" ]          && mg_ok=0
+    [ -e "$SK/.$d/commands/pr.md.bak.Ab12Cd" ] && mg_ok=0
     [ -e "$SK/.$d/commands/ux-audit.md" ]      && mg_ok=0
     [ -f "$SK/.$d/commands/mycustom.md" ]      || mg_ok=0
   done
-  [ -L "$SK/.codex/skills/ship" ]              || mg_ok=0
+  [ -L "$SK/.codex/skills/pr" ]              || mg_ok=0
   [ -e "$SK/.codex/skills/tidy" ]              && mg_ok=0
   grep -q MINE "$SK/.codex/skills/mine/SKILL.md" 2>/dev/null || mg_ok=0
   [ "$mg_ok" = 1 ] \
@@ -1605,7 +1605,7 @@ PY
   }
   GT="$(mktemp -d)"; GS="$GT/.claude/skills"; CS="$GT/.cursor/skills"
   HOME="$GT" "$DIR/install-skills.sh" --no-design claude cursor >/dev/null 2>&1
-  core_ok=1; [ -L "$GS/ship" ] || core_ok=0
+  core_ok=1; [ -L "$GS/pr" ] || core_ok=0
   off_ok=1; if [ -e "$GS/ux-audit" ] || [ -e "$CS/ux-audit" ]; then off_ok=0; fi
   HOME="$GT" "$DIR/install-skills.sh" --design claude cursor >/dev/null 2>&1
   on_ok=1
@@ -1613,7 +1613,7 @@ PY
   [ -L "$CS/ux-audit" ] && [ -f "$CS/ux-audit/SKILL.md" ] || on_ok=0
   HOME="$GT" "$DIR/install-skills.sh" --no-design claude cursor >/dev/null 2>&1
   pr_ok=1; if [ -e "$GS/ux-audit" ] || [ -e "$CS/ux-audit" ]; then pr_ok=0; fi
-  [ -L "$GS/ship" ] || pr_ok=0
+  [ -L "$GS/pr" ] || pr_ok=0
   { [ "$core_ok" = 1 ] && [ "$off_ok" = 1 ] && [ "$on_ok" = 1 ] && [ "$pr_ok" = 1 ]; } \
     && ok "design group: skill link on claude/cursor, --no-design prunes it, core stays" \
     || bad "design group gating (core=$core_ok off=$off_ok on=$on_ok pruned=$pr_ok)"
@@ -1656,13 +1656,13 @@ PY
   echo "MINE" > "$GS/ux-audit/SKILL.md"
   ln -s "$DIR/skills/oldskill-gone" "$GS/oldskill-gone"           # dangling, ours
   ln -s /somewhere/else "$GS/foreign"                             # dangling, foreign
-  ln -s /nonexistent/elsewhere "$DS/ship"                         # foreign, collides with a skill name
+  ln -s /nonexistent/elsewhere "$DS/pr"                         # foreign, collides with a skill name
   HOME="$GT" "$DIR/install-skills.sh" --design claude codex >/dev/null 2>&1
   ds_ok=1
   { [ ! -L "$GS/ux-audit" ] && grep -q MINE "$GS/ux-audit/SKILL.md"; } || ds_ok=0
   [ -L "$GS/oldskill-gone" ] && ds_ok=0
   [ -L "$GS/foreign" ] || ds_ok=0
-  { [ -L "$DS/ship" ] && [ "$(readlink "$DS/ship")" = /nonexistent/elsewhere ]; } || ds_ok=0
+  { [ -L "$DS/pr" ] && [ "$(readlink "$DS/pr")" = /nonexistent/elsewhere ]; } || ds_ok=0
   [ "$ds_ok" = 1 ] \
     && ok "skill data safety: user dirs/foreign links untouched, our dangling links pruned" \
     || bad "skill data safety (user-dir=$([ -d "$GS/ux-audit" ] && [ ! -L "$GS/ux-audit" ] && echo kept || echo LOST) ours-dangling=$([ -L "$GS/oldskill-gone" ] && echo LEFT || echo pruned) foreign=$([ -L "$GS/foreign" ] && echo kept || echo LOST))"
@@ -1711,7 +1711,7 @@ PY
 
   MT="$(mktemp -d)"
   HOME="$MT" bash "$DIR/install-skills.sh" claude codex cursor >/dev/null 2>&1
-  if [ -L "$MT/.codex/skills/ship" ] && [ -L "$MT/.cursor/skills/ship" ] \
+  if [ -L "$MT/.codex/skills/pr" ] && [ -L "$MT/.cursor/skills/pr" ] \
      && [ -L "$MT/.codex/skills/ux-audit" ] && [ -f "$MT/.codex/skills/ux-audit/SKILL.md" ] \
      && [ -L "$MT/.cursor/skills/ux-audit" ] && [ -f "$MT/.cursor/skills/ux-audit/SKILL.md" ]; then
     ok "install-skills links codex/cursor skills (+ the design skill)"
@@ -2179,12 +2179,12 @@ JSON
   [ -f "$MT/.codex/skills/myown/SKILL.md" ] || u_ok=0   # user's real skill spared
   [ -L "$MT/.claude/skills/ghost" ]         && u_ok=0   # dangling link of ours removed
   [ -L "$MT/.cursor/skills/ghost" ]         && u_ok=0   # dangling link of ours removed
-  [ -f "$MT/.codex/skills/ship/SKILL.md" ]   && u_ok=0
-  [ -d "$MT/.codex/skills/ship" ]            && u_ok=0   # no orphaned empty skill dir
+  [ -f "$MT/.codex/skills/pr/SKILL.md" ]   && u_ok=0
+  [ -d "$MT/.codex/skills/pr" ]            && u_ok=0   # no orphaned empty skill dir
   [ -e "$MT/.codex/skills/ux-audit" ]        && u_ok=0   # design skill link removed
   [ -e "$MT/.claude/skills/ux-audit" ]       && u_ok=0
   [ -e "$MT/.cursor/skills/ux-audit" ]      && u_ok=0
-  [ -f "$MT/.cursor/commands/ship.md" ]     && u_ok=0
+  [ -f "$MT/.cursor/commands/pr.md" ]     && u_ok=0
   # Our fixtures intentionally contain user hooks, so uninstall must leave
   # these intact while removing every handler in the installed hook directory.
   [ "$cursor_foreign_before" = "$(jq -c '[.hooks.stop[] | select(.custom == "keep")]' "$MT/.cursor/hooks.json")" ] || u_ok=0
@@ -2216,8 +2216,8 @@ JSON
   # (now-removed) gemini port as a comparison source.
   GL="$(mktemp -d)"
   mkdir -p "$GL/.gemini/commands" "$GL/.gemini/policies" "$GL/.gemini/hooks"
-  printf '# GENERATED from commands/ship.md by render-commands.sh — do not edit.\ndescription = "x"\n\nprompt = ..."\n' \
-    > "$GL/.gemini/commands/ship.toml"
+  printf '# GENERATED from commands/pr.md by render-commands.sh — do not edit.\ndescription = "x"\n\nprompt = ..."\n' \
+    > "$GL/.gemini/commands/pr.toml"
   echo "not ours" > "$GL/.gemini/commands/my-own.toml"
   jq -n --arg cmd "env HOOK_PLATFORM=gemini \"$GL/.gemini/hooks/guard-bash.sh\"" \
     '{hooks:{BeforeTool:[{matcher:"run_shell_command",hooks:[{type:"command",command:$cmd}]}]}}' \
@@ -2226,7 +2226,7 @@ JSON
   echo "agents" > "$GL/AGENTS.md"; ln -s "$GL/AGENTS.md" "$GL/.gemini/GEMINI.md"
   HOME="$GL" bash "$DIR/uninstall.sh" gemini >/dev/null 2>&1
   gl_ok=1
-  [ -f "$GL/.gemini/commands/ship.toml" ]     && gl_ok=0   # our generated port removed
+  [ -f "$GL/.gemini/commands/pr.toml" ]     && gl_ok=0   # our generated port removed
   [ -f "$GL/.gemini/commands/my-own.toml" ]   || gl_ok=0   # the user's own file spared
   jq -e '(.hooks // {}) | length > 0' "$GL/.gemini/settings.json" >/dev/null 2>&1 && gl_ok=0
   [ -f "$GL/.gemini/policies/gemini-guardrails.toml" ] && gl_ok=0
@@ -2911,7 +2911,7 @@ rm -rf "$PTH"
 # Every refusal gets a real repo. The falsifier is tested in both directions —
 # nothing unproven is ever removed, AND a squash merge (which is NOT an ancestor
 # of the default branch, so an ancestry-only check would reap nothing in Joe's
-# /ship flow) is still reapable when the forge proves it with a matching SHA.
+# /pr flow) is still reapable when the forge proves it with a matching SHA.
 # Fixtures are seconds old, so the tests that expect a removal waive the cooling
 # window explicitly with WORKTREE_REAP_MIN_AGE=0; one test asserts the window.
 echo ""
@@ -3875,9 +3875,9 @@ HOME="$OH" bash "$CUSTOMIZE" --global --yes >/dev/null 2>&1; HOME="$OH" bash "$D
   || bad "uninstall: a pointer gets back the file it held before the latest install"
 
 # 6. A command file named like a skill is saved before install-skills removes it.
-CH="$LT/cmd-home"; mkdir -p "$CH/.claude/commands"; printf 'my own ship notes\n' > "$CH/.claude/commands/ship.md"
+CH="$LT/cmd-home"; mkdir -p "$CH/.claude/commands"; printf 'my own pr notes\n' > "$CH/.claude/commands/pr.md"
 HOME="$CH" bash "$DIR/install-skills.sh" claude >/dev/null 2>&1
-{ [ ! -e "$CH/.claude/commands/ship.md" ] && grep -lq 'my own ship notes' "$CH/.ai/install-state/preserved/"* 2>/dev/null; } \
+{ [ ! -e "$CH/.claude/commands/pr.md" ] && grep -lq 'my own pr notes' "$CH/.ai/install-state/preserved/"* 2>/dev/null; } \
   && ok "install-skills: your command file with a skill's name is saved before it's removed" \
   || bad "install-skills: your command file with a skill's name is saved before it's removed"
 
@@ -4005,47 +4005,47 @@ HOME="$FHA" bash "$DIR/uninstall.sh" antigravity >/dev/null 2>&1
 # A real directory or a foreign symlink at a skill's name is the user's. It is
 # reported as a conflict (its own line, and again in the closing summary), never
 # overwritten or deleted, and the rest of the skills still install.
-SC="$LT/skill-conflicts"; rm -rf "$SC"; mkdir -p "$SC/.claude/skills/ship" "$SC/.codex/skills" "$SC/foreign-target" "$SC/.cursor/skills"
-printf 'my own ship skill\n' > "$SC/.claude/skills/ship/SKILL.md"
+SC="$LT/skill-conflicts"; rm -rf "$SC"; mkdir -p "$SC/.claude/skills/pr" "$SC/.codex/skills" "$SC/foreign-target" "$SC/.cursor/skills"
+printf 'my own pr skill\n' > "$SC/.claude/skills/pr/SKILL.md"
 ln -s "$SC/foreign-target" "$SC/.codex/skills/sync"
 ln -s "$SC/does-not-exist" "$SC/.cursor/skills/verify"
 HOME="$SC" bash "$DIR/install-skills.sh" --no-design claude codex cursor > "$SC/out1" 2>&1; sc_rc=$?
 HOME="$SC" bash "$DIR/install-skills.sh" --no-design claude codex cursor > "$SC/out2" 2>&1
 { [ "$sc_rc" = 0 ] \
-  && grep -qF "  conflict: $SC/.claude/skills/ship " "$SC/out1" \
+  && grep -qF "  conflict: $SC/.claude/skills/pr " "$SC/out1" \
   && grep -qF "  conflict: $SC/.codex/skills/sync " "$SC/out1" \
   && grep -qF "  conflict: $SC/.cursor/skills/verify " "$SC/out1" \
   && ! grep -q 'note: ' "$SC/out1"; } \
   && ok "install-skills: a real directory or foreign symlink at a skill name prints a conflict: line" \
   || bad "install-skills: a real directory or foreign symlink at a skill name prints a conflict: line"
 { grep -q '^Skill name conflicts: 3 skill(s)' "$SC/out1" \
-  && sed -n '/^Skill name conflicts/,$p' "$SC/out1" | grep -qF "  $SC/.claude/skills/ship" \
+  && sed -n '/^Skill name conflicts/,$p' "$SC/out1" | grep -qF "  $SC/.claude/skills/pr" \
   && sed -n '/^Skill name conflicts/,$p' "$SC/out1" | grep -qF "  $SC/.codex/skills/sync" \
   && sed -n '/^Skill name conflicts/,$p' "$SC/out1" | grep -qF "  $SC/.cursor/skills/verify" \
   && grep -q '^Skill name conflicts: 3 skill(s)' "$SC/out2"; } \
   && ok "install-skills: conflicts are listed in the closing summary, on every run" \
   || bad "install-skills: conflicts are listed in the closing summary, on every run"
-{ [ -d "$SC/.claude/skills/ship" ] && [ ! -L "$SC/.claude/skills/ship" ] \
-  && [ "$(cat "$SC/.claude/skills/ship/SKILL.md")" = 'my own ship skill' ] \
+{ [ -d "$SC/.claude/skills/pr" ] && [ ! -L "$SC/.claude/skills/pr" ] \
+  && [ "$(cat "$SC/.claude/skills/pr/SKILL.md")" = 'my own pr skill' ] \
   && [ "$(readlink "$SC/.codex/skills/sync")" = "$SC/foreign-target" ] \
   && [ "$(readlink "$SC/.cursor/skills/verify")" = "$SC/does-not-exist" ] \
-  && [ -L "$SC/.claude/skills/sync" ] && [ -L "$SC/.codex/skills/ship" ]; } \
+  && [ -L "$SC/.claude/skills/sync" ] && [ -L "$SC/.codex/skills/pr" ]; } \
   && ok "install-skills: a conflicting name is never overwritten or deleted, and the other skills still install" \
   || bad "install-skills: a conflicting name is never overwritten or deleted, and the other skills still install"
 jq -e '[.files[] | select(.action == "conflict")] | length == 3' "$SC/.ai/install-state/last-run.json" >/dev/null 2>&1 \
   && ok "install-skills: conflicts are recorded in last-run.json for agents" \
   || bad "install-skills: conflicts are recorded in last-run.json for agents"
 HOME="$SC" bash "$DIR/uninstall.sh" claude codex cursor >/dev/null 2>&1
-{ [ -f "$SC/.claude/skills/ship/SKILL.md" ] && [ -L "$SC/.codex/skills/sync" ] && [ -L "$SC/.cursor/skills/verify" ]; } \
+{ [ -f "$SC/.claude/skills/pr/SKILL.md" ] && [ -L "$SC/.codex/skills/sync" ] && [ -L "$SC/.cursor/skills/verify" ]; } \
   && ok "uninstall: a conflicting skill name is left exactly as it was" \
   || bad "uninstall: a conflicting skill name is left exactly as it was"
 # Through install.sh the conflict lands in the run's closing summary, after the last layer.
-SCI="$LT/skill-conflict-installsh"; rm -rf "$SCI"; mkdir -p "$SCI/.claude/skills/ship"
-printf 'my own ship skill\n' > "$SCI/.claude/skills/ship/SKILL.md"
+SCI="$LT/skill-conflict-installsh"; rm -rf "$SCI"; mkdir -p "$SCI/.claude/skills/pr"
+printf 'my own pr skill\n' > "$SCI/.claude/skills/pr/SKILL.md"
 HOME="$SCI" bash "$DIR/install.sh" --yes claude > "$SCI/out" 2>&1
-{ grep -qF "  conflict: $SCI/.claude/skills/ship " "$SCI/out" \
+{ grep -qF "  conflict: $SCI/.claude/skills/pr " "$SCI/out" \
   && [ "$(grep -n '^Skill name conflicts: 1 skill(s)' "$SCI/out" | tail -1 | cut -d: -f1)" -gt "$(grep -n '^== settings' "$SCI/out" | tail -1 | cut -d: -f1)" ] \
-  && [ "$(cat "$SCI/.claude/skills/ship/SKILL.md")" = 'my own ship skill' ] \
+  && [ "$(cat "$SCI/.claude/skills/pr/SKILL.md")" = 'my own pr skill' ] \
   && jq -e '[.files[] | select(.action == "conflict")] | length == 1' "$SCI/.ai/install-state/last-run.json" >/dev/null 2>&1; } \
   && ok "install.sh: a skill-name conflict is in the closing summary (after the last layer) and last-run.json" \
   || bad "install.sh: a skill-name conflict is in the closing summary (after the last layer) and last-run.json"

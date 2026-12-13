@@ -66,7 +66,7 @@ regenerated.
 
 ## Skills
 
-The workflow shortcuts (`/ship`, `/sync`, `/verify`, …) are **skills only** —
+The workflow shortcuts (`/pr`, `/sync`, `/verify`, …) are **skills only** —
 `skills/<name>/SKILL.md` is the one source, written in a portable dialect every
 tool reads (no `` !`cmd` `` injection, no `$ARGUMENTS`). There are no slash
 commands any more: Cursor scans `~/.claude/skills` and `~/.codex/skills` as

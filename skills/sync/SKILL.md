@@ -51,8 +51,8 @@ Steps:
        `ai/<agent>` has merged PRs behind it forever.
      - **Commits that genuinely haven't landed** → do **not** merge them into
        `<base>` on your own initiative. Unreviewed work arriving in the
-       integration tree by a local merge is the thing `/ship` exists to prevent.
-       Name the unmerged commits and offer `/ship` instead. Only if I say fold
+       integration tree by a local merge is the thing `/pr` exists to prevent.
+       Name the unmerged commits and offer `/pr` instead. Only if I say fold
        it anyway: `git -C <primary> merge --ff-only <branch>`, and stop if that
        isn't a fast-forward — writing a merge commit into the integration tree
        is my call, not yours.

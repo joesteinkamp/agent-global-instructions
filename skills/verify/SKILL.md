@@ -29,7 +29,7 @@ to bottom, and `--bg` is never implied.
   `git worktree remove` it when grading ends. Stamp the report with `$SNAP`.
 - **Leave a durable open-gate marker.** Before detaching, write
   `~/.ai-context/<repo>-verify/PENDING.md` — the goal, `$SNAP`, and the done-condition — and delete it
-  when the scorecard is delivered. `/ship` checks for this file, so the gate survives the session dying:
+  when the scorecard is delivered. `/pr` checks for this file, so the gate survives the session dying:
   a fresh session finds the marker and knows a verify is still owed.
 - **State the done-condition before detaching** — "done when this verify reports its grade" — and hold it:
   the session must not call the work verified, hand it off, or ship it until the background run reports.
