@@ -72,6 +72,56 @@ so the log reads as the project's decision history, not just a list of diffs.
   never route UI copy to it).
 
 ### Changed
+- **`/verify` reports move out of the project tree (2026-12-12, Claude, #97).**
+  The ask: once `/verify` ran before every material handoff (#90), its in-tree
+  `verify/` report blocked unforced worktree removal, cluttered `git status`,
+  and risked being committed.
+  - **What changed:** reports go to `~/.ai-context/<repo>-verify/`, keyed by
+    the main checkout's name so every worktree shares one folder. The nudge
+    hook reads the same place.
+  - **Why this approach:** outside the tree, the report survives the
+    worktree's deletion and can't be committed.
+  - **Considered and rejected:** gitignoring `verify/` (the removal would go
+    through, but the report would be deleted with the tree).
+- **Simplify: the review's cuts, Joe's decisions, session lessons retired
+  (2026-12-12, Claude, #94).** The ask: take the cuts that survived refutation,
+  and the recommended answers to the open decisions.
+  - **What changed:** the lessons injection and its unused writer are removed;
+    the autonomy hook drops from 267 to 88 words; restated rules are merged in
+    Long-running, orchestration and teams; BEH-28 moves out of the teams
+    toggle; a subagent clause says a brief directs scope, never consent, and
+    nothing is spawned (BEH-45); repeated work with a checkable end gets a
+    goal; the Change Log is named as `CHANGELOG.md`; the refuter role owns its
+    read-only rule.
+  - **Why this approach:** lead-only rules were firing in subagents, and a
+    lesson that had become a rule was read twice every session.
+  - **Considered and rejected:** a precedence block; narrowing the refuter
+    trigger (teams already under-fire); the rationale, Tailscale and macOS cuts
+    recorded earlier. This supersedes the 2026-09-10 note keeping the
+    accessibility rationale, and the 2026-09-26 decision keeping a delegate
+    copy of "Sandbox, don't bypass" (the Gates rule still covers it).
+- **Fix the contradictions a simplification review found (2026-12-12, Claude,
+  #90).** The ask: simplify the global instructions so agents aren't confused
+  by the context. A four-agent review plus a refuter found the confusion came
+  from contradictions and stale installs, not length.
+  - **What changed:** agy launches only in its default mode, with a guard
+    test; one server lifecycle (keep a review preview, stop dev servers, none
+    unattended); reversible work needs no ask, irreversible work gets a
+    proposal, destructive or outward work a confirmation; Workspace safety is
+    scoped to project work; questions in a round wait only on what they
+    block; `/verify` runs on the agent's own initiative before material
+    handoffs (BEH-43), and both quality skills report HTML-first; `loop.md`
+    installs through the ledger, and pre-ledger appends diff against the
+    nearest shipped version; shipped hooks never probe for OpenClaw or Hermes,
+    and unattended setup never registers a detected product; BEH-01 is
+    re-anchored.
+  - **Why this approach:** each fix removes a pair of rules that told the
+    agent opposite things.
+  - **Considered and rejected:** a 34% length cut and rationale trims (on
+    record as failing); a precedence block (the draft let a lead's brief stand
+    in for Joe's consent); keeping `/verify` explicit-only (Joe judged it the
+    eval the work needs). This replaces the 2026-07-26 explicit-only rule for
+    `/verify` and the 2026-06 inline-first reporting.
 - **`/ship` becomes `/pr`, and it now reviews and tends its PR (2026-12-12,
   Claude, #95).** The ask: bring the review, CI fixing, review-comment replies
   and base-conflict handling from Claude Code's built-in `/ship` into ours, then
