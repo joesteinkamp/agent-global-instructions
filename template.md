@@ -105,7 +105,7 @@ at one, ask.
 
 - **Destructive or irreversible actions.**
 - **Spending money.**
-- **External sends** — email, posts, commits, pushes — unless I asked.
+- **External sends** — email, posts, pushes, pull requests — unless I asked. A local commit on your own branch or worktree is not a send: commit WIP there freely. A commit on the default branch is never yours to make.
 - **A Change Log entry** — propose it; never write or commit one unapproved.
 - **The per-tool confirmations below** — sends, calendar writes, placing orders.
 - **Never launch a delegate with a full-bypass flag**

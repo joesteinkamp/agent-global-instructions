@@ -124,6 +124,13 @@ not teams.
 - P3: a small dynamic-workflow pilot on a real read-heavy task, measuring tokens, stop behaviour and output quality.
 - P4: why teams don't start. Is it the host's "don't spawn unless asked" policy overriding "Default to a team"? Compare spawn rates in sessions where Joe asked for a team explicitly.
 
+**Probe results (2026-12-13):**
+- P1: on Opus 5.5 (headless, Claude Code 2.1.330) the task-list tools are off by default and on with `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`, as the docs say. Teammate self-claim is untested: teams don't spawn under `-p`, so it needs an interactive session.
+- P2: Codex does **not** honour a role's `sandbox_mode`. A `refuter` (`read-only`) spawned under a `workspace-write` parent wrote a file; its role's reasoning effort did apply (codex-cli 0.162.1).
+- P3: blocked. The Workflow tool was absent in headless runs on Opus and Sonnet 5.5, even when allowed by name, so "use a workflow" fell back to 11 parallel Explore subagents (41 s, $1.56, accurate on a 3-file spot check). Interactive `/workflows` is untested.
+- P4: the hypothesis isn't supported. In 8 qualifying sessions from the last 90 days, 4 spawned agents, 2 of them with no in-chat request; no transcript showed the host policy blocking a spawn. N is too small to measure a rate, and Bash-launched delegates (codex, agy) weren't counted.
+- The playbook now records P1–P3. P4 needed no instruction change.
+
 **Deferred until the probes report:** backlog/self-claim (S2), `/swarm` skill (S10), blocking hooks (S9), `converge.sh` test gate (S4), host depth env var (S12). `worktree.baseRef` is cut.
 
 **Joe decides:**

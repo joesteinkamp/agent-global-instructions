@@ -27,6 +27,8 @@
 #                      three places, one check.
 #   tools           -> dropped. Codex has no per-agent tool allowlist; its tool
 #                      surface is governed by sandbox_mode and mcp_servers.
+#                      A subagent's sandbox_mode is NOT enforced: it runs under
+#                      the parent turn's sandbox (probed 2026-12-13, 0.162.1).
 #   model           -> deliberately never set on either side, so a role inherits
 #                      whatever model the session is running. Pinning a model id
 #                      here would rot every time a vendor ships a new one.

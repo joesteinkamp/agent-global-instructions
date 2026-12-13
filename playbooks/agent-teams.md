@@ -13,6 +13,11 @@ Three different things get called "multi-agent". They are shapes of one system,
 not rivals — **`~/.ai/orchestration.md` holds the routing ladder that picks
 between them**, and this playbook covers the mechanics of the first once it has:
 
+**If `~/.ai/orchestration.md` isn't installed** (the cross-tool section was
+switched off at install), the links to it below lead nowhere on purpose: this
+machine has no cross-vendor delegates and no swarm backlog. Use same-tool agents
+only, and treat the three-to-five lens rule as the whole routing ladder.
+
 - **Same-tool agents (this playbook).** Several agents inside one session, same
   vendor. The default for almost everything: parallel lenses on one task, cheap
   to start, results land back in one thread.
@@ -47,7 +52,11 @@ concentrated in one file — coordination overhead then costs more than it buys.
   concurrent subagents per session (`CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`), and
   a dynamic workflow runs up to 16 agents at once and 1,000 per run, with a
   `Large workflow` warning past 25 agents or 1.5M projected tokens. Your plan's
-  usage limit usually binds before any of these.
+  usage limit usually binds before any of these. Don't assume the workflow
+  runtime is there: in a headless probe (2026-12-13, 2.1.330) the Workflow tool
+  was absent on Opus and Sonnet 5.5, even with `--allowedTools Workflow`, and
+  "use a workflow" fell back to plain parallel subagents. Check for the tool
+  before planning a wave around it.
 - **Disjoint ownership is the rule that prevents lost work.** Two agents editing
   the same file overwrite each other. Name the files or area each agent owns in
   its spawn prompt. Give one agent — never several — the lockfiles, migrations,
@@ -190,9 +199,13 @@ a lens on a product task.
   line for the outcome.
 - None pins a `model`, so a role runs on whatever the session is running.
 - **How read-only each tool really is.** Codex's docs say a custom agent's
-  `sandbox_mode` does not override the parent's configuration, so a read-only
-  role file may not make a Codex subagent read-only; until that is probed here,
-  rely on the parent turn's sandbox, not the role. Cursor
+  `sandbox_mode` does not override the parent's configuration, and a probe
+  confirmed it (2026-12-13, codex-cli 0.162.1, `multi_agent`): a `refuter`
+  spawned under a `workspace-write` parent ran with the parent's sandbox and
+  wrote a file, though its role says `read-only`. The role's
+  `model_reasoning_effort` did apply. Rely on the parent turn's sandbox: start
+  a reviewer's turn read-only, or with the context dir as its only writable
+  root. Cursor
   has `readonly` (see the scope caveat above). Antigravity drops the file-write
   tools but keeps a shell. **Claude Code does not enforce it for the roles that
   carry Bash** (`refuter`, `security-reviewer`, `technical-architect`): it
@@ -225,7 +238,11 @@ a lens on a product task.
   converge without routing everything through the lead. This is the capability
   Codex does not have. **The shared task list needs the Task tools**, which are
   on by default only for some models (check `tools-reference` for the current
-  list; `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` turns them on). Without them,
+  list; `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` turns them on). Probed 2026-12-13
+  (Claude Code 2.1.330, headless): Opus 5.5 has only `TaskStop` by default,
+  and gets TaskCreate/Get/List/Update with the variable set. `TaskStop` stops
+  background jobs; it isn't the task list. Split-pane teammates don't inherit
+  an exported variable: pass it with `--settings '{"env":{...}}'`. Without them,
   teammates coordinate by message only and nobody self-claims — use the `swarm`
   backlog when the work needs claiming.
 - **The idle notification carries the teammate's final answer**, and a turn
@@ -271,7 +288,7 @@ a lens on a product task.
   instruct Codex agents to "talk to each other" — they can't.
 - **Permissions inherit the parent turn**, so set the mode before delegating.
   Don't count on a role file's `sandbox_mode` to tighten one agent: Codex's
-  docs say it doesn't override the parent configuration (unprobed here). In non-interactive runs, an action needing fresh approval fails and
+  docs say it doesn't override the parent configuration, and a probe confirmed it (2026-12-13). In non-interactive runs, an action needing fresh approval fails and
   surfaces the error back to the parent rather than prompting.
 - **Inspect and steer** with `/agent` in the CLI, or the background-agent panel
   in the IDE and desktop apps.
