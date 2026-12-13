@@ -89,9 +89,11 @@ left in place).
   seeds `~/.claude/loop.md` (bare `/loop`'s default maintenance prompt) and a
   session-start reminder hook. Confirmation gates apply unchanged inside every
   iteration and every goal turn.
-- **Session lessons** — corrections you make in-session are written to your
-  memoryOS (Hermes, Obsidian, or plain markdown — `setup-memory-os.sh`) and read
-  back at every session start, so a correction lands once and holds.
+- **Memory store pointer** — `setup-memory-os.sh` registers the memory store you
+  use (a notes folder, an Obsidian vault, Notion's local mirror, or an agent
+  memory OS), and every session starts pointed at it. Corrections become
+  instruction wording, a memory, or an eval case, so a correction lands once and
+  holds.
 - **Permissions and actionable notifications** — each tool's native enforcement
   backs the hooks with rules the model can't bypass. On Codex, native TUI alerts
   cover real approval prompts when an enabled Warp integration is detected;

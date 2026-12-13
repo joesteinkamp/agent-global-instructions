@@ -38,9 +38,10 @@ if [ -d "$cwd/memory" ]; then
   add "- **Project memory dir** at \`$cwd/memory/\` — read \`MEMORY.md\` there as the index."
 fi
 
-# The registered memory store (setup-memory-os.sh writes ~/.ai/memory-os), and
-# its session lessons. Injecting the most recent lessons is what closes the
-# feedback loop: what the user corrected in past sessions reaches the next one.
+# The registered memory store (setup-memory-os.sh writes ~/.ai/memory-os).
+# Session lessons are no longer injected (2026-12-13): nothing has written one
+# since the survey was removed, and a lesson that became a rule was replayed
+# on top of the rule every session. Corrections now become eval cases.
 lib="$(cd "$(dirname "$0")" && pwd)/memory-os.sh"
 if [ -f "$lib" ]; then
   # shellcheck source=hooks/memory-os.sh
@@ -52,13 +53,6 @@ if [ -f "$lib" ]; then
         hermes) add "- **Memory store (Hermes)** at \`$MEMORYOS_PATH\` — read \`SOUL.md\` (identity/values), \`memories/USER.md\` + \`memories/MEMORY.md\` (curated facts), \`rulebook.md\` (operating protocol), and any per-agent \`profiles/<name>/\` store.";;
         *)      add "- **Memory store ($MEMORYOS_TYPE)** at \`$MEMORYOS_PATH\` — read its index (\`MEMORY.md\`, else the newest notes) before anything personal.";;
       esac
-    fi
-    if [ -n "${MEMORYOS_LESSONS:-}" ] && [ -s "$MEMORYOS_LESSONS" ]; then
-      recent="$(grep '^- ' "$MEMORYOS_LESSONS" 2>/dev/null | tail -n "${AI_LESSONS_INJECT:-8}")"
-      if [ -n "$recent" ]; then
-        add "- **Session lessons** at \`$MEMORYOS_LESSONS\` — corrections from past sessions; apply these:
-$recent"
-      fi
     fi
   fi
 fi

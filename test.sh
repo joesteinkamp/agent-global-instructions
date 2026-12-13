@@ -1215,19 +1215,17 @@ PYEOF
     && ok "setup-memory-os --yes registers markdown even when ~/.hermes exists" \
     || bad "setup-memory-os --yes registers markdown even when ~/.hermes exists"
 
-  # The memoryOS lesson store outlived the survey that used to write it — lessons
-  # now come from corrections made in-session. The store's read contract is
-  # unchanged, so seed it directly and assert load-memory still closes the loop.
+  # Lessons are retired: a LESSONS.md in the registered store is never injected
+  # (a promoted lesson used to be replayed on top of its rule every session).
   SC="$(mktemp -d)"; SCCFG="$SC/memcfg"; SCMEM="$SC/mem"; mkdir -p "$SCMEM"
   printf 'MEMORYOS_TYPE=markdown\nMEMORYOS_PATH=%s\n' "$SCMEM" > "$SCCFG"
   printf '# Session lessons\n\n- 2026-01-01 — always bind 0.0.0.0\n' > "$SCMEM/LESSONS.md"
-
-  # load-memory closes the loop: recorded lessons are injected next session.
   LMPROJ="$(mktemp -d)"
   lm_lessons="$(printf '{"cwd":"%s","source":"startup"}' "$LMPROJ" | HOME="$LMPROJ" AI_MEMORYOS_CONFIG="$SCCFG" HOOK_PLATFORM=claude bash "$DIR/hooks/load-memory.sh" 2>/dev/null)"
-  printf '%s' "$lm_lessons" | jq -e '.hookSpecificOutput.additionalContext | test("always bind 0.0.0.0")' >/dev/null 2>&1 \
-    && ok "load-memory injects recent session lessons at SessionStart" \
-    || bad "load-memory injects recent session lessons at SessionStart"
+  { printf '%s' "$lm_lessons" | jq -e '.hookSpecificOutput.additionalContext | test("Memory store \\(markdown\\)")' >/dev/null 2>&1 \
+    && ! printf '%s' "$lm_lessons" | grep -q 'always bind 0.0.0.0'; } \
+    && ok "load-memory names the registered store and never replays old lessons" \
+    || bad "load-memory names the registered store and never replays old lessons"
   rm -rf "$SC" "$LMPROJ"
 
   # Two advisories replace the three blocking Stop hooks: the quality nudge and

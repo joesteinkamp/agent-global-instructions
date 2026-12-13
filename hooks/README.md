@@ -24,27 +24,20 @@ Install with `../install-hooks.sh` (all tools) or `../install-hooks.sh claude co
 | `precompact-archive.sh` | before compaction (PreCompact) | Copies the **raw transcript** to `<log-dir>/transcripts/` before Claude compacts (and silently drops detail), and logs a `PreCompact` audit record. The platform forbids context injection here, so it preserves the record on disk rather than curating it. Never blocks. Claude only. |
 | `log-session-end.sh` | session end (SessionEnd) | Appends a `SessionEnd` audit record with the end reason (`clear`/`logout`/`prompt_input_exit`/`resume`/`other`), closing the trail the SessionStart loader opened. Output is ignored by the platform — pure observability. Claude only. |
 | `autonomy-reminder.sh` | session start | Injects a one-paragraph reminder that the tool supports both `/goal <condition>` (keeps taking turns until an evaluator judges the condition met — the right one when the work has a verifiable end state) and `/loop` (a recurring check on a cadence), so ongoing requests (watch, babysit, keep-green) get the right one with an explicit done-condition instead of a dead-end handoff. Advisory context only — never starts anything, and the rendered instructions carry the full rules (gates apply inside every iteration and every goal turn). Wired **only under the aggressive autonomy posture** (`install-hooks.sh` asks `customize.sh --autonomy`; flipping to balanced prunes it on re-install). Claude and Codex (`hookSpecificOutput.additionalContext` — the same wire shape) + Cursor (`additional_context`); Antigravity has no SessionStart injection and the hook exits silently there. Codex matters most here: `/goal` is stable and on by default in it. |
-| `memory-os.sh` | *(sourced library)* | Resolves the machine's **memoryOS** from the `~/.ai/memory-os` registry (Hermes → `~/.hermes/memories/LESSONS.md`; markdown/Obsidian dir → `<dir>/LESSONS.md`; fallback `~/.ai-memory/`) and appends lessons to it. |
+| `memory-os.sh` | *(sourced library)* | Resolves the machine's **memory store** from the `~/.ai/memory-os` registry that `setup-memory-os.sh` writes (fallback: an unregistered `~/.ai-memory/`, which is never injected). |
 
-### Session lessons (the feedback loop)
+### Session lessons (retired)
 
-A session rating survey used to feed this: it queued a marker at SessionEnd and
-offered a 1–5 survey at the next SessionStart. **It was removed on 2026-09-06**
-— across six weeks it produced 23 records, 22 of them `dismissed:true` and one
-completed lesson. An instrument with a 4% response rate is not collecting
-evidence, it is only asking.
+A session rating survey used to write lessons; it was removed on 2026-09-06
+(23 records in six weeks, 22 dismissed). `load-memory.sh` kept injecting the
+lesson store after that, but nothing wrote to it, and the one lesson it held had
+already become a resident rule, so every session read it twice. The injection
+was removed on 2026-12-13. Corrections now go where they can't be lost: the
+resident "When I say you did something wrong" rule proposes the instruction
+wording, a memory, and — in a project with `evals/` — an eval case.
 
-What survives is the half that worked: **the memoryOS lesson store**.
-`load-memory.sh` reads the most recent lines from it at SessionStart and injects
-them, so what the user asked for after past sessions reaches the next one.
-Lessons are now written when the user corrects the agent in-session — a
-correction is more specific, more actionable, and free to collect — per the
-resident instructions' "When I say you did something wrong" rule. The store's
-location is resolved by `memory-os.sh` from the `~/.ai/memory-os` registry that
-`setup-memory-os.sh` writes.
-
-`uninstall.sh` removes the hooks but leaves `LESSONS.md` and
-the `~/.ai/memory-os` registry in place.
+`uninstall.sh` removes the hooks but leaves the `~/.ai/memory-os` registry and
+any old `LESSONS.md` in place.
 
 ### Skip marker (suppressing the advisory)
 
