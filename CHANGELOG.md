@@ -72,6 +72,29 @@ so the log reads as the project's decision history, not just a list of diffs.
   never route UI copy to it).
 
 ### Changed
+- **`/ship` becomes `/pr`, and it now reviews and tends its PR (2026-12-12,
+  Claude, #95).** The ask: bring the review, CI fixing, review-comment replies
+  and base-conflict handling from Claude Code's built-in `/ship` into ours, then
+  rename ours, since the built-in (2.1.346) now owns the name.
+  - **What changed:** a pre-commit review in a separate context (step 5), and a
+    tend phase (step 9) that merges the base only on a real conflict, fixes CI
+    failures the change caused, and replies on the review threads it acted on.
+    It can run past the turn as `/loop /pr --watch <n>`. The merge gate and the
+    cleanup stay. `skills/ship/` became `skills/pr/` everywhere it was named.
+    New evals: BEH-46 and BEH-47.
+  - **Why this approach:** one skill that works in Claude Code, Codex and
+    Cursor, keeping the checks before committing, the merge gate and the
+    cleanup, which the built-in lacks. Because the tend can run unattended, it
+    acts only on authors whose write access it has checked or on GitHub App
+    bots, reviews each pass before pushing, caps pushes at three per cause and
+    ten per tend in a state file that survives compaction, and ends the loop on
+    any stop. Two refuter rounds shaped these rules: the first found a broken
+    GraphQL query, comments from any GitHub user being acted on, and unreviewed
+    tend pushes.
+  - **Considered and rejected:** handing review and watching to the built-in
+    (Claude Code only, never merges, and fights ours for the name); merging the
+    base on every pass (a merge commit and a CI round each time the base moves);
+    `/land` as the name (an unfamiliar term).
 - **Follow-ups to swarms (2026-12-13, Claude, #92).** The ask: fix the gaps
   left after #87. What changed: the install lock wins by an exclusive create,
   as `swarm`'s does, after Ubuntu 26.04's `mkdir` let two racers both win. The
