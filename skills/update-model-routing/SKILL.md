@@ -5,7 +5,7 @@ description: "Regenerate this machine's model-routing data — probe which model
 
 Today: run `date +%Y-%m-%d`
 Machine copy header: run `sed -n '/generated:begin/,/^## [A-Z]/p' "$HOME/.ai/model-routing.md" 2>/dev/null | head -12 || echo "MISSING"`
-Installed CLIs: run `cat "$HOME/.ai/clis" 2>/dev/null || command -v codex agy claude agent cursor-agent 2>/dev/null | sed 's|.*/||'`
+Installed CLIs: run `cat "$HOME/.ai/clis" 2>/dev/null || command -v codex agy claude grok agent cursor-agent 2>/dev/null | sed 's|.*/||'`
 Local models: run `cat "$HOME/.ai/local-models" 2>/dev/null || echo "none registered"`
 Pool plans and lockouts: run `cat "$HOME/.ai/pools" 2>/dev/null || echo "none recorded"`
 
@@ -28,8 +28,8 @@ account only.
    can't be mistaken for this one.
 2. **Read each pool's plan before spending anything.** Start from the pools
    probe above (`cli|plan|status|until|note`). Re-check each plan with the free
-   signals in the stable section's flag table: `agent about` (`Subscription
-   Tier`) for Cursor, and `~/.codex/auth.json` for codex (an API key, or the
+   signals in the stable section's flag table: `grok about` (`Subscription
+   Tier`) for Grok Build (formerly Cursor's `agent`), and `~/.codex/auth.json` for codex (an API key, or the
    `chatgpt_plan_type` claim inside a ChatGPT login's `id_token`). Neither one
    calls a model. A CLI with no such signal (`claude`, `agy`, `lm` today) stays
    `unknown`: never infer a plan from a model list or a price. **Skip every probe
@@ -67,7 +67,7 @@ account only.
    `https://openrouter.ai/api/v1/models` once. Map each base model to its
    OpenRouter id (`anthropic/…`, `openai/…`, `google/…`, `x-ai/…`). Convert
    per-token prices to $/Mtok in/out. A model with no match gets `—`, never a
-   price from a blog. For `agent` and `agy`, add the billing pool it draws on.
+   price from a blog. For `grok` and `agy`, add the billing pool it draws on.
 6. **Tier by evidence, via web search.** For each reachable base model, find a
    current capability signal: independent boards first (Artificial Analysis,
    vals.ai, tbench.ai, LMArena, SWE-bench), vendor numbers only when nothing
@@ -102,7 +102,7 @@ account only.
 8. **Rewrite only the generated block**, in this shape, ≤ ~110 lines:
    - `## This machine`: `Last updated: <today>`, the method in one line, and
      each CLI's account notes, each opening with its plan and any lock (e.g.
-     "Cursor: free plan, `auto` only", "codex: free plan, locked until
+     "grok: free plan, grok-4.7 only", "codex: free plan, locked until
      2026-11-17").
    - `## Model tiers`: one row per base model, columns
      `Model | Family | Tier | $/Mtok in/out | Reachable via (exact command prefix) | Evidence`.
@@ -143,7 +143,7 @@ account only.
    fresh research**, so the two can't disagree:
    - `schemaVersion` 1; `generatedAt` today as `YYYY-MM-DD`.
    - `accounts`: one `{cli, note}` per CLI's account note in `## This machine`.
-     `cli` is `claude`, `codex`, `agent` (Cursor), `agy` or `lm`. Local models
+     `cli` is `claude`, `codex`, `grok` (Grok Build; an older install's Cursor CLI is `agent`), `agy` or `lm`. Local models
      stay in `~/.ai/model-routing.local.md`, not in `models`, so add them only as
      an `lm` account note. Add `plan` (`free`, `paid`, `api` or `unknown`) from
      step 2, and `lockedUntil` (`YYYY-MM-DD`) only for a CLI whose lock is

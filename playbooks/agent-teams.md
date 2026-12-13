@@ -295,12 +295,13 @@ a lens on a product task.
 
 ## Other tools
 
-Cursor and Antigravity both load the installed roles (above) and delegate to
-them by description. agy's changelog says project agents in `.agents/agents/`
-load under headless `agy -p`; whether `agent -p` (Cursor) loads
-`~/.cursor/agents` headless is not documented and has not been tested here. For
-a headless Cursor delegate, put the role in the prompt itself (strip the
-frontmatter first, as `orchestration.md` does). Where a tool has no parallel
+Grok Build (formerly Cursor) and Antigravity both load the installed roles
+(above) and delegate to them by description; `grok inspect` lists the roles
+Grok Build found, `~/.claude/agents` among them. agy's changelog says project
+agents in `.agents/agents/` load under headless `agy -p`; whether `grok -p`
+loads them headless has not been tested here (`--agent <name>` is the flag to
+try). For a headless Grok Build delegate, put the role in the prompt itself
+(strip the frontmatter first, as `orchestration.md` does). Where a tool has no parallel
 construct at all, run the lenses sequentially in one session — a review that
 applies three named lenses in turn still beats one undifferentiated pass.
 

@@ -8,7 +8,7 @@ Untracked: run `git --no-pager status --porcelain 2>/dev/null | grep '^??' || tr
 Recent commits: run `git --no-pager log --oneline -5 2>/dev/null`
 Project briefs: run `ls PRODUCT.md DESIGN.md DESIGN.json CODE.md WRITING.md guardrails 2>/dev/null || true`
 Guardrail registry: run `test -f guardrails/registry.json && echo "guardrails/registry.json — cite bans by ID" || echo "none — use the panel's own rubric"`
-Other AI CLIs installed: run `cat "$HOME/.ai/clis" 2>/dev/null || command -v codex agy claude agent cursor-agent 2>/dev/null | sed 's|.*/||'`
+Other AI CLIs installed: run `cat "$HOME/.ai/clis" 2>/dev/null || command -v codex agy claude grok agent cursor-agent 2>/dev/null | sed 's|.*/||'`
 Local models registered: run `cat "$HOME/.ai/local-models" 2>/dev/null || true`
 
 Run a **multi-role improvement review** on the recent changes (working tree vs HEAD, plus the last few commits if the tree is clean). Use any focus supplied in the user request.

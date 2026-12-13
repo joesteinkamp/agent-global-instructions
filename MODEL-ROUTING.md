@@ -92,9 +92,9 @@ subagents that inherit its model, runs the whole job at T2 without any error.
 
 ## Choosing within a tier
 
-- **Independence is per model family, not per CLI.** Families: Anthropic, OpenAI, Google, xAI, Cursor (Composer). Opus through `agy` refuting Opus through `claude` is a same-model check.
-- **Only route to a model marked reachable.** Model lists show models the account can't call (a free Cursor plan lists Opus but runs only `auto`). The generated table records a probe result for each model.
-- **Cost means "which pool has room."** Each CLI bills its own pool: `claude` uses the Anthropic plan, `codex` uses ChatGPT quota, `agy` uses Google AI quota (*including its Claude models*), and `agent` uses Cursor's pools. Send T2/T3 fan-out to included pools first, and save the scarcest pool for T1.
+- **Independence is per model family, not per CLI.** Families: Anthropic, OpenAI, Google, xAI (Grok), Cursor (Composer). Opus through `agy` refuting Opus through `claude` is a same-model check.
+- **Only route to a model marked reachable.** Model lists show models the account can't call (a free Cursor plan listed Opus but ran only `auto`). The generated table records a probe result for each model.
+- **Cost means "which pool has room."** Each CLI bills its own pool: `claude` uses the Anthropic plan, `codex` uses ChatGPT quota, `agy` uses Google AI quota (*including its Claude models*), and `grok` (Grok Build, formerly Cursor's `agent`) uses its account's pool. Send T2/T3 fan-out to included pools first, and save the scarcest pool for T1.
 - **Rank by quota before benchmark score.** Tier comes first, always. Within a
   tier, rank the candidates by pool health: **paid or API > unknown > free >
   locked**. Benchmark score breaks ties only inside one health class. A free
@@ -128,7 +128,7 @@ subagents that inherit its model, runs the whole job at T2 without any error.
 | `claude` | none: aliases `fable` `opus` `sonnet` `haiku` follow the newest model on their own | `--model <alias\|id>` | `--effort low…max` | Subagents: the Agent tool's `model` param per spawn, or `model:` in a role file. Advisor: `advisorModel` in settings, or `--advisor <model>` per session; it must rank at least as high as the main model |
 | `codex` | `codex debug models` (JSON; `visibility: hide` = don't route) | `-m <slug>` | `-c model_reasoning_effort=<lvl>` | Headless form: see `~/.ai/orchestration.md`. **A ChatGPT login's plan** is the `chatgpt_plan_type` claim in `~/.codex/auth.json`'s `id_token` (undocumented; the installer reads it). An API key has no plan to exhaust |
 | `agy` | `agy models` | `--model <slug>` | effort suffix in the slug, or `--effort` | **`-p` must come last.** It treats the next token as the prompt, so `agy -p --model …` sends "--model" as the prompt |
-| `agent` | `agent --list-models` | `--model <slug>` | in the slug (`-high`, `-xhigh`) | **Plan-dependent.** `agent about` prints the plan as `Subscription Tier`. On a paid or team plan, pass the routed slug. On a free plan, named models fail with `Named models unavailable` and only `auto` runs, so pass `--model auto` explicitly, or a named default in `~/.cursor/cli-config.json` fails the same way. The `agent` account note below says which plan this machine has |
+| `grok` | `grok models` | `--model <slug>` | `--reasoning-effort <lvl>` where the model has levels (grok-4.7 has none: the flag is ignored with a warning) | Grok Build, formerly Cursor's `agent` (it still answers to that name; an older install may have only `agent`/`cursor-agent`, whose models came from `agent --list-models` with effort in the slug). `grok about` prints the plan as `Subscription Tier`. **Plan-dependent:** `grok models` lists only what the account can run. Headless form, sandbox and MCP gotchas: see `~/.ai/orchestration.md` |
 
 <!-- generated:begin — /update-model-routing rewrites everything from here down to the end marker -->
 
