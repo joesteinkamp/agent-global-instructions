@@ -683,6 +683,11 @@ echo "== design-team layer =="
 [ -f "$DIR/roles/design-manager.md" ] \
   && ok "the design-manager role ships in roles/" \
   || bad "the design-manager role ships in roles/"
+# The teams playbook ships without orchestration.md when INC_ORCHESTRATION=n,
+# so every link to it must sit under a stated fallback.
+grep -qF "If \`~/.ai/orchestration.md\` isn't installed" "$DIR/playbooks/agent-teams.md" \
+  && ok "agent-teams playbook says what to do when orchestration.md isn't installed" \
+  || bad "agent-teams playbook says what to do when orchestration.md isn't installed"
 grep -q '^| `design-manager` |' "$DIR/playbooks/agent-teams.md" \
   && ok "the agent-teams playbook routes to design-manager" \
   || bad "the agent-teams playbook routes to design-manager"
@@ -3383,23 +3388,23 @@ dsaved="$(sed -n 's/^S=//p' "$LT/delcustom/out")"
   || bad "ledger: deleting an edited file saves it to preserved/ first"
 
 # Lock: a live holder refuses a second writer; a dead holder is taken over.
-lt lockdead 'mkdir -p "$AIGI_STATE_DIR/lock"; printf "999999\nnot-a-start\n%s\n%s\n" "$(pv_host)" "$(date +%s)" > "$AIGI_STATE_DIR/lock/owner"; pv_write role "$PV_REPO/roles/r.md" "$HOME/d.md" roles/r.md; echo "A=$PV_ACTION"'
+lt lockdead 'mkdir -p "$AIGI_STATE_DIR/lock"; : > "$AIGI_STATE_DIR/lock/held"; printf "999999\nnot-a-start\n%s\n%s\n" "$(pv_host)" "$(date +%s)" > "$AIGI_STATE_DIR/lock/owner"; pv_write role "$PV_REPO/roles/r.md" "$HOME/d.md" roles/r.md; echo "A=$PV_ACTION"'
 grep -q 'A=created' "$LT/lockdead/out" \
   && ok "ledger: a lock left by a dead process is taken over" \
   || bad "ledger: a lock left by a dead process is taken over"
-lt locklive 'mkdir -p "$AIGI_STATE_DIR/lock"; printf "%s\n%s\n%s\n%s\n" "$PPID" "$(pv_proc_start "$PPID")" "$(pv_host)" "$(date +%s)" > "$AIGI_STATE_DIR/lock/owner"; if pv_write role "$PV_REPO/roles/r.md" "$HOME/d.md" roles/r.md; then echo WROTE; else echo REFUSED; fi'
+lt locklive 'mkdir -p "$AIGI_STATE_DIR/lock"; : > "$AIGI_STATE_DIR/lock/held"; printf "%s\n%s\n%s\n%s\n" "$PPID" "$(pv_proc_start "$PPID")" "$(pv_host)" "$(date +%s)" > "$AIGI_STATE_DIR/lock/owner"; if pv_write role "$PV_REPO/roles/r.md" "$HOME/d.md" roles/r.md; then echo WROTE; else echo REFUSED; fi'
 { grep -q REFUSED "$LT/locklive/out" && [ ! -e "$LT/locklive/d.md" ]; } \
   && ok "ledger: a lock held by a live process refuses a second writer" \
   || bad "ledger: a lock held by a live process refuses a second writer"
 
 # ps that can't report start times: a live holder must still refuse (fail closed).
-lt nops 'mkdir -p "$HOME/bin"; printf "#!/bin/sh\nexit 1\n" > "$HOME/bin/ps"; chmod +x "$HOME/bin/ps"; PATH="$HOME/bin:$PATH"; mkdir -p "$AIGI_STATE_DIR/lock"; printf "%s\n\n%s\n%s\n" "$PPID" "$(pv_host)" "$(date +%s)" > "$AIGI_STATE_DIR/lock/owner"; if pv_write role "$PV_REPO/roles/r.md" "$HOME/d.md" roles/r.md; then echo WROTE; else echo REFUSED; fi'
+lt nops 'mkdir -p "$HOME/bin"; printf "#!/bin/sh\nexit 1\n" > "$HOME/bin/ps"; chmod +x "$HOME/bin/ps"; PATH="$HOME/bin:$PATH"; mkdir -p "$AIGI_STATE_DIR/lock"; : > "$AIGI_STATE_DIR/lock/held"; printf "%s\n\n%s\n%s\n" "$PPID" "$(pv_host)" "$(date +%s)" > "$AIGI_STATE_DIR/lock/owner"; if pv_write role "$PV_REPO/roles/r.md" "$HOME/d.md" roles/r.md; then echo WROTE; else echo REFUSED; fi'
 grep -q REFUSED "$LT/nops/out" \
   && ok "ledger: with no usable ps, a live holder still refuses (fails closed)" \
   || bad "ledger: with no usable ps, a live holder still refuses (fails closed)"
 
 # Killed mid-acquire: a lock dir with no owner file, over a minute old, is reclaimed.
-lt noowner 'mkdir -p "$AIGI_STATE_DIR/lock"; touch -t 200001010000 "$AIGI_STATE_DIR/lock"; pv_write role "$PV_REPO/roles/r.md" "$HOME/d.md" roles/r.md; echo "A=$PV_ACTION"'
+lt noowner 'mkdir -p "$AIGI_STATE_DIR/lock"; : > "$AIGI_STATE_DIR/lock/held"; touch -t 200001010000 "$AIGI_STATE_DIR/lock"; pv_write role "$PV_REPO/roles/r.md" "$HOME/d.md" roles/r.md; echo "A=$PV_ACTION"'
 grep -q 'A=created' "$LT/noowner/out" \
   && ok "ledger: a lock left with no owner (killed mid-acquire) is reclaimed" \
   || bad "ledger: a lock left with no owner (killed mid-acquire) is reclaimed"
@@ -3410,6 +3415,7 @@ race_ok=1
 for i in 1 2 3 4 5; do
   rh="$LT/race$i"; mkdir -p "$rh/state/lock"
   printf '999999\nx\n%s\n%s\n' "$(hostname 2>/dev/null | cut -d. -f1 | tr '[:upper:]' '[:lower:]')" "$(date +%s)" > "$rh/state/lock/owner"
+  : > "$rh/state/lock/held"
   for w in a b; do
     # shellcheck disable=SC2030,SC2031
     ( export AIGI_STATE_DIR="$rh/state"
@@ -3425,6 +3431,29 @@ done
 [ "$race_ok" = 1 ] \
   && ok "ledger: two writers racing for one stale lock never hold it at once (5 runs)" \
   || bad "ledger: two writers racing for one stale lock never hold it at once (5 runs)"
+
+# The same race with a mkdir that always reports success, as uutils' did for
+# swarm on ubuntu-26.04: the win must come from the shell's exclusive create.
+LIEBIN="$LT/liebin"; mkdir -p "$LIEBIN"
+printf '#!/bin/sh\nfor a in "$@"; do case "$a" in -*) ;; *) [ -d "$a" ] || /bin/mkdir -p -- "$a";; esac; done\nexit 0\n' > "$LIEBIN/mkdir"
+chmod +x "$LIEBIN/mkdir"
+lie_ok=1
+for i in 1 2 3 4 5; do
+  rh="$LT/lierace$i"; mkdir -p "$rh/state"
+  for w in a b c; do
+    # shellcheck disable=SC2030,SC2031
+    ( export AIGI_STATE_DIR="$rh/state"; PATH="$LIEBIN:$PATH"
+      # shellcheck source=lib/preserve.sh
+      . "$LEDGER_LIB"
+      if pv_lock 2>/dev/null; then echo "in $w" >> "$rh/log"; sleep 1; echo "out $w" >> "$rh/log"; rm -rf "$rh/state/lock"; fi ) &
+  done
+  wait
+  awk '/^in/ { if (held) bad = 1; held = 1 } /^out/ { held = 0 } END { exit bad }' "$rh/log" 2>/dev/null || lie_ok=0
+  [ "$(grep -c '^in' "$rh/log" 2>/dev/null)" -ge 1 ] || lie_ok=0
+done
+[ "$lie_ok" = 1 ] \
+  && ok "ledger: with a mkdir that always succeeds, racing writers still never hold the lock at once" \
+  || bad "ledger: with a mkdir that always succeeds, racing writers still never hold the lock at once"
 
 # A symlink that appears between the check and the write is replaced, never written through.
 lt putlink 'printf "dotfile\n" > "$HOME/target"; ln -s "$HOME/target" "$HOME/d.md"; pv_put "$PV_REPO/roles/r.md" "$HOME/d.md"; echo done'

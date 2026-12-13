@@ -36,7 +36,7 @@
 #   pins           paths you own outright, one per line
 #   last-run.json  what the last run did, for agents (see pv_write_last_run)
 #   layers/        the personal layers of the last global render (my-context.env, …)
-#   lock/          held while a process writes; pid + start time + host
+#   lock/          held while a process writes (lock/held); pid + start time + host
 #
 # A run: install.sh exports AIGI_RUN_DIR (actions.tsv, parked.tsv, parked/),
 # AIGI_UNATTENDED (1/0) and, for --plan, AIGI_PHASE=plan. A layer run on its
@@ -100,8 +100,12 @@ pv_alive() {  # $1 = pid  $2 = recorded start time (may be empty)
 # True when a path was last modified more than $2 minutes ago (GNU and BSD find).
 pv_older_than() { [ -n "$(find "$1" -maxdepth 0 -mmin +"$2" 2>/dev/null)" ]; }
 
-# Take the ledger lock once per process. A lock is a directory (mkdir is
-# atomic) holding an owner file: pid, start time, host, epoch seconds.
+# Take the ledger lock once per process. The lock is a directory holding a
+# `held` file and an owner file (pid, start time, host, epoch seconds). Whoever
+# creates `held` wins: bash opens it with O_EXCL under noclobber (pv_excl), so
+# exactly one caller succeeds whatever the coreutils. Never trust an external
+# mkdir's exit status for this: uutils' mkdir (Ubuntu 25.10+) let two racers
+# both "create" one directory in swarm's CI (2026-12-04).
 #
 # install.sh runs its layers one after another, and no layer can rely on an
 # EXIT trap the script already owns, so a finished layer leaves its lock
@@ -117,21 +121,23 @@ pv_older_than() { [ -n "$(find "$1" -maxdepth 0 -mmin +"$2" 2>/dev/null)" ]; }
 #   - or it has no owner file and is over a minute old (killed mid-acquire).
 # A reaper that dies inside its few-millisecond window leaves lock.reap behind,
 # and it's cleared after a minute. `install.sh --unlock` clears both by hand.
+pv_excl() { ( set -C; : > "$1" ) 2>/dev/null; }
+
 pv_lock() {
   [ -n "$PV_LOCKED" ] && return 0
   mkdir -p "$PV_STATE" || return 1
   local l="$PV_STATE/lock" r="$PV_STATE/lock.reap" tries=0 pid start host age stale
   while [ "$tries" -lt 10 ]; do
     tries=$((tries+1))
-    if mkdir "$l" 2>/dev/null; then
+    if mkdir -p "$l" 2>/dev/null && pv_excl "$l/held"; then
       # Write the owner file whole, then rename it in, so no reader ever sees half of one.
       printf '%s\n%s\n%s\n%s\n' "$$" "$(pv_proc_start $$)" "$(pv_host)" "$(date +%s)" > "$l/.owner.$$" \
         && mv "$l/.owner.$$" "$l/owner"
       PV_LOCKED=1
       return 0
     fi
-    if ! mkdir "$r" 2>/dev/null; then
-      pv_older_than "$r" 1 && rm -rf "$r"
+    if ! pv_excl "$r"; then
+      pv_older_than "$r" 1 && rm -f "$r"
       sleep 1; continue
     fi
     pid="$(sed -n 1p "$l/owner" 2>/dev/null)"; start="$(sed -n 2p "$l/owner" 2>/dev/null)"
@@ -147,7 +153,7 @@ pv_lock() {
       stale=yes
     fi
     if [ -z "$stale" ]; then
-      rmdir "$r" 2>/dev/null
+      rm -f "$r"
       if [ -z "$pid" ]; then sleep 1; continue; fi  # another run is mid-acquire
       if [ "$host" = "$(pv_host)" ]; then
         echo "  install-state is locked by a running install (pid $pid) — try again when it finishes" >&2
@@ -157,7 +163,7 @@ pv_lock() {
       return 1
     fi
     [ "$stale" = yes ] && rm -rf "$l"
-    rmdir "$r" 2>/dev/null
+    rm -f "$r"
   done
   echo "  could not take the install-state lock at $l — if no install is running: ./install.sh --unlock" >&2
   return 1

@@ -13,6 +13,11 @@ Three different things get called "multi-agent". They are shapes of one system,
 not rivals — **`~/.ai/orchestration.md` holds the routing ladder that picks
 between them**, and this playbook covers the mechanics of the first once it has:
 
+**If `~/.ai/orchestration.md` isn't installed** (the cross-tool section was
+switched off at install), the links to it below lead nowhere on purpose: this
+machine has no cross-vendor delegates and no swarm backlog. Use same-tool agents
+only, and treat the three-to-five lens rule as the whole routing ladder.
+
 - **Same-tool agents (this playbook).** Several agents inside one session, same
   vendor. The default for almost everything: parallel lenses on one task, cheap
   to start, results land back in one thread.
