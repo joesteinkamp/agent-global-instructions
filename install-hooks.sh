@@ -316,7 +316,7 @@ install_antigravity() {
 
 # worktree-reap.sh is dual-mode: the Stop hook above, and a sweep CLI. Install a
 # second copy at the tool-agnostic path the commands call (/worktrees, /sync,
-# /ship) so one source of truth serves both — no tool's hooks dir is on the
+# /pr) so one source of truth serves both — no tool's hooks dir is on the
 # path a command can rely on. Not per-tool: it is installed once per run.
 install_sweep_cli() {
   local dest="$HOME/.ai/worktree-sweep.sh"

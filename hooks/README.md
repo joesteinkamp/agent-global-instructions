@@ -128,7 +128,7 @@ Knobs: `WORKTREE_REAP=auto|advise|off` (default `auto`; `advise` reports without
 deleting, `off` silences the hook), `WORKTREE_REAP_MIN_INTERVAL` (seconds
 between hook runs per repo, default 900), `WORKTREE_REAP_MIN_AGE` (cooling
 window in seconds, default 86400 — **pass `0` from a command that just merged
-the branch itself**, such as `/ship`), `WORKTREE_REAP_KEEP_RE` (ERE of worktree
+the branch itself**, such as `/pr`), `WORKTREE_REAP_KEEP_RE` (ERE of worktree
 paths to never touch). The rate-limit stamp lives in `$AI_NUDGE_STATE` (default
 `~/.ai-logs`) as `.worktree-reap.<key>`, keyed on the repo's shared git dir so
 every worktree of one repo shares one budget; where `flock` exists it also

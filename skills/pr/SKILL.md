@@ -1,5 +1,5 @@
 ---
-name: ship
+name: pr
 description: "Tidy and review the change, commit on a feature branch (moving off the default first if needed), push, open the PR/MR, then tend it — fix failing CI, answer review comments, clear conflicts with the base — and merge only on explicit go-ahead, then reap the merged branch and its worktree"
 ---
 
@@ -67,10 +67,10 @@ Steps:
    - GitHub: `gh pr create …`. GitLab: `glab mr create …`.
 9. **Tend the PR/MR until it's ready to merge.** Work in **passes**. Each pass
    reads the current state, fixes what's this change's to fix, and pushes at
-   most once. Keep the tend's state in `~/.ai-context/<repo>-ship/<n>.md` —
+   most once. Keep the tend's state in `~/.ai-context/<repo>-pr/<n>.md` —
    start time, pushes and re-runs so far per cause and in total, threads already
    answered — and read it at the start of every pass. A pass I start by hand (a
-   bare `/ship`, or a `/ship --watch <n>` I type) begins a **new tend**: overwrite
+   bare `/pr`, or a `/pr --watch <n>` I type) begins a **new tend**: overwrite
    the file, so old caps and an old start time don't end it at once; only a loop
    wake-up carries the file forward. Why a file: the transcript doesn't survive
    compaction or a loop's fresh turn, the file does.
@@ -135,8 +135,8 @@ Steps:
      limit (`timeout 540 gh pr checks <n> --watch --interval 30`, with the tool's
      timeout set to 600000 ms in Claude Code). Waiting on a human reviewer, or on
      checks longer than that: the tend has outlived the turn. In a host with a
-     self-paced loop (Claude Code), start `/loop /ship --watch <n>` yourself and
-     say so; elsewhere, tell me to run `/ship --watch <n>` when reviewers have
+     self-paced loop (Claude Code), start `/loop /pr --watch <n>` yourself and
+     say so; elsewhere, tell me to run `/pr --watch <n>` when reviewers have
      weighed in.
    - **Every stop ends the tend.** Ready, merged or closed, a merge you
      aborted, a cause that hit its push cap, the tend's push cap, a fix that

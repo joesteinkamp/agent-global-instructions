@@ -58,7 +58,7 @@
 #   WORKTREE_REAP_MIN_AGE=86400      cooling window, in seconds, before a merged
 #                                    tree may be removed. 0 disables it — which
 #                                    is what a command that just merged the
-#                                    branch itself (e.g. /ship) should pass.
+#                                    branch itself (e.g. /pr) should pass.
 #   WORKTREE_REAP_KEEP_RE            ERE of worktree paths to never touch.
 #   AI_NUDGE_STATE                   state dir for the rate limit (~/.ai-logs).
 #

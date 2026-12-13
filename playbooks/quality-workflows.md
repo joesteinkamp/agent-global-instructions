@@ -14,7 +14,7 @@ Default panel — technical architect, back-end engineer, front-end engineer, pl
 
 ## `/verify` is synchronous
 
-**`/verify` is a handoff gate.** Don't call work done, hand it off, or ship while a verify is pending. `/verify --bg` is the deliberate exception for long runs: snapshot-pinned like `/improve` but materialized in a disposable worktree at that SHA (verify *runs* code, so it needs a real frozen tree), marked by a durable `PENDING.md` open-gate file that `/ship` checks, and tied to an explicit done-condition ("done when this verify reports its grade") that the handoff waits on — deferred, never fire-and-forget.
+**`/verify` is a handoff gate.** Don't call work done, hand it off, or ship while a verify is pending. `/verify --bg` is the deliberate exception for long runs: snapshot-pinned like `/improve` but materialized in a disposable worktree at that SHA (verify *runs* code, so it needs a real frozen tree), marked by a durable `PENDING.md` open-gate file that `/pr` checks, and tied to an explicit done-condition ("done when this verify reports its grade") that the handoff waits on — deferred, never fire-and-forget.
 
 ## The `quality-nudge` advisory
 

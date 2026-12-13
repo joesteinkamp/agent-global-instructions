@@ -8,7 +8,7 @@ skill install yet). You edit one file, run one command, and every tool is
 regenerated in sync.
 
 It is one harness for everyone on the team, engineering tooling included:
-worktrees, `/ship`, cross-vendor review and model routing come with it for a
+worktrees, `/pr`, cross-vendor review and model routing come with it for a
 designer as much as for an engineer. The one thing your role changes is the
 agent team you start from — set `PERSONA` to `designer`, `design-engineer`, or
 `design-manager` and the instructions open each team with that role's lenses.
@@ -61,7 +61,7 @@ left in place).
   file: who you are, how you like to work, design standards (on for everyone),
   memory, artifacts.
 - **Skills** — the same workflow skills in Claude Code, Codex, and Cursor:
-  the six design-team skills above, plus `/ship`, `/sync`, `/worktrees`,
+  the six design-team skills above, plus `/pr`, `/sync`, `/worktrees`,
   `/grill-me`, `/improve`, `/verify`, `/update-model-routing`, and `/ux-audit`.
   The full list is in [`skills/README.md`](skills/README.md).
 - **Agent teams** — the instructions make a **team of specialized agents the
