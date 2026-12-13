@@ -2,9 +2,9 @@
 
 On-demand contract, installed to `~/.ai/orchestration.md` by `customize.sh
 --global`. The resident instructions (`~/AGENTS.md`) point here so the full
-contract doesn't sit in every session's context. **Read this top to bottom
-before the first team or delegation of a session, then follow it for every
-wave.** The confirmation gates in the resident instructions apply unchanged.
+contract doesn't sit in every session's context. **Read *One system: choosing
+the shape* before the first team of a session, and all of it before the first
+delegation or swarm; then follow it for every wave.** The confirmation gates in the resident instructions apply unchanged.
 
 This is the single entry point for distributing work across agents, whichever
 side of a vendor boundary they sit on. Start with "choosing the shape" below to

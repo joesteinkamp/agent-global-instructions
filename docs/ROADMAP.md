@@ -103,8 +103,8 @@ and one completed lesson, and that lesson has already been spent (it became the
 2026-09-06; see `hooks/README.md`.
 
 So this phase needs an evidence base before it needs an author. Two exist:
-**corrections the user makes in-session**, which now feed the memoryOS lesson
-store and are more specific than any rating, and **the prose this repo has
+**corrections the user makes in-session**, which become eval cases in projects
+with `evals/` and are more specific than any rating, and **the prose this repo has
 already shipped** — its own PR bodies, commit messages and Change Log entries
 are a corpus of exactly the writing the section would govern. Whichever is used,
 state it in the section's provenance line: a rule attributed to evidence that
@@ -269,7 +269,7 @@ first.
 
 *Seeding.* This phase said to seed the first cases from the rating survey's
 history. That history is 23 records, 22 of them dismissals, and the survey is
-gone. Seed instead from the corrections in the memoryOS lesson store and from
+gone. Seed instead from corrections the user makes in-session and from
 behaviours this repo already asserts in prose — the autonomy dimension this
 phase calls for is testable directly, with no historical data at all.
 

@@ -21,6 +21,10 @@ the case against.
   the tree when they can produce a failure case.
 - Do not soften. A claim you cannot verify is `unverified`, never `holds`.
 - You do not fix what you find, and never rewrite the work you are checking.
+- **Read-only is on you.** Claude Code doesn't enforce `sandbox:`, so in a role
+  with Bash this rule is what stops a write: never change the repo's tree or
+  index. Scratch output under `/tmp` (a test suite's temp dirs, your own notes)
+  is fine.
 - **Unattended runs** (cron, headless one-shot, no lead): if the claim isn't
   stated, refute the strongest conclusion the material you were given asserts,
   name it under **Status**, and finish without asking.

@@ -29,7 +29,7 @@
 #     the team-role definitions the instructions spawn agents by name from.
 #   - hooks (install-hooks.sh):             per tool.
 #   - memory OS registry (setup-memory-os.sh): machine-wide — where session-survey
-#     lessons land (~/.ai/memory-os; asks which store, defaults to markdown unattended).
+#     the memory store sessions read (~/.ai/memory-os; asks which, defaults to markdown unattended).
 #   - settings/permissions (install-settings.sh): per tool (native model differs; see that script).
 #
 # Reverse it all with ./uninstall.sh.
@@ -148,7 +148,7 @@ echo "== roles (reusable agent/teammate definitions) =="
 echo "== hooks =="
 "$DIR/install-hooks.sh" "${targets[@]}"
 
-echo "== memory OS (lesson store for session surveys) =="
+echo "== memory OS (the store sessions read first) =="
 if [ -n "$yes_flag" ]; then "$DIR/setup-memory-os.sh" --yes; else "$DIR/setup-memory-os.sh"; fi
 
 echo "== settings (per-tool permissions) =="

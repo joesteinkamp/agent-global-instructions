@@ -83,6 +83,23 @@ so the log reads as the project's decision history, not just a list of diffs.
   `sandbox_mode`, and the Workflow tool was absent headless. Rejected: keeping
   "commits" in the gate, which left unattended runs choosing which rule to
   break.
+- **Behaviour that must outlive the task gets an eval (2026-12-12, Claude,
+  #88).** The ask: do the instructions do enough to encourage building eval
+  systems for any project or task? They didn't. They only extended an `evals/`
+  that already existed (BEH-36), and nothing covered work that ships model
+  behaviour, which is where a memory note most often fails to stop a repeat.
+  What changed: a plan rule. Work that prompts, configures or ships an agent,
+  skill, prompt, cron or LLM feature, or a mistake that recurs past a memory,
+  gets pass/fail goldens written before the change and run as part of the
+  done-condition. With no `evals/`, the agent proposes seeding one through the
+  starter pack's `/setup` evals scope or a minimal `cases.md`. The correction
+  rule now proposes starting `evals/` on a repeat correction. BEH-42 anchors it.
+  Why: a falsifier dies with its task, while an eval catches the same failure
+  in later sessions, in other agents, and when a brief edit drops the rule.
+  Rejected: evals for every task (one-off work is over-served, and the
+  falsifier already covers it), creating `evals/` unasked (scaffolding in
+  someone else's repo is their call), and a new standalone section (the rule
+  belongs beside the falsifier it extends).
 - **`/goal` and `/loop` ship under both autonomy postures (2026-12-12, Claude,
   #89).** The ask: balanced should still use `/goal` and `/loop`, because they
   are extremely useful. What changed: the Long-running work section and the
