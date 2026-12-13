@@ -12,6 +12,52 @@ so the log reads as the project's decision history, not just a list of diffs.
 ## [Unreleased]
 
 ### Added
+- **Swarms: a portable backlog that workers claim (2026-12-04, Claude, #87).**
+  The ask: update the instructions to better drive agent swarms, meaning long
+  unattended runs where agents organize themselves, kept lean, Claude Code
+  first, built here because "this repo is for all computers in the world".
+  - **What changed:**
+    - A `swarm` shim, installed to `~/.local/bin` the way `lm` is. Its
+      subcommands are init, add, claim, done, park, asks, release, wave,
+      status and provenance. Claims use bash's own exclusive create (`set -C`), not
+      `mkdir`, so they stay atomic on any coreutils, and a task
+      counts as done only once its check passes.
+    - A swarm rung on the orchestration ladder, with its protocol in
+      `orchestration.md`. A wave is one round of spawning. `swarm status` ends
+      in a verdict that a goal condition can name. A gate parks one task while
+      the rest of the swarm continues. Workers never schedule their own
+      wake-ups.
+    - Budget and Stop-when fields in the brief.
+    - The worker count is kept separate from the 3–5 lenses, and the playbook
+      lists each host's ceilings.
+    - Corrections to the playbook's Claude Code claims, checked against the
+      current docs, and the Codex `sandbox_mode` claim marked unverified.
+    - Behaviours 37–41.
+  - **Why this approach:** a spawn audit found the 3–5 cap was never the limit.
+    Only 3 of the last 60 sessions ran a real team, and the largest fan-out was
+    4. So the change makes it cheap to start a long, many-task run and safe to
+    leave it running, rather than letting teams grow. The backlog is plain
+    files plus a shim because Claude Code's own task list needs Task tools that
+    current models don't have by default, and a host-specific backlog wouldn't
+    port to other machines or vendors.
+  - **Rejected:**
+    - Recursive planners. Claude Code teams can't nest, and every extra level
+      relays approvals further from the user.
+    - A shared blackboard that every agent writes to.
+    - Lease-based locks.
+    - Blocking `SubagentStop` hooks. These would false-block on
+      `SubagentHandback` from v2.1.271 on.
+    - A `/swarm` skill. The portable skill dialect can't run scripts.
+    - One refuter per worker.
+  - **Review:** three rounds. One same-model refuter attacked the shortlist.
+    Then two cross-vendor rounds (Gemini 4 Carbon via `agy`) attacked the build.
+    Notable catches:
+    - Git can't tell the user's commits from an agent's, which led to the
+      `Agent:` trailer.
+    - A plain `git log -- <file>` hides a merge the user resolved by hand,
+      which led to `swarm provenance` using `--full-history`. Both were
+      reproduced.
+    - A goal's checker can't read `TASK.md`, which led to the status verdicts.
 - **Copywriter role (2026-10-27, Claude).** The ask: add a copywriter agent
   based on coreyhaines31/marketingskills' `copywriting` skill (MIT, © 2025
   Corey Haines). What changed: new `roles/copywriter.md` covering page,
@@ -26,6 +72,46 @@ so the log reads as the project's decision history, not just a list of diffs.
   never route UI copy to it).
 
 ### Changed
+- **`/goal` and `/loop` ship under both autonomy postures (2026-12-12, Claude,
+  #89).** The ask: balanced should still use `/goal` and `/loop`, because they
+  are extremely useful. What changed: the Long-running work section and the
+  `autonomy-reminder` hook are no longer limited to aggressive installs.
+  Supersedes: the earlier aggressive-only rule, whose reasoning was that keeping
+  sessions alive is what a balanced user opted out of. In practice the posture
+  decides how far the agent goes before asking, not whether it knows the
+  long-running tools exist.
+- **Review rounds run until a clear goal is met (2026-12-04, Claude, #87).**
+  - **The ask:** remove "One review round, then check in". The user is fine
+    with multiple rounds when the goals are clear.
+  - **What changed:** rounds continue while a checkable done-condition exists
+    and each round still finds in-scope defects. They stop at a clean round or
+    at the brief's review-round cap, which defaults to 3. With no checkable
+    done-condition it is still one round, then a check-in.
+  - **Supersedes:** the 2026-10-18 rule (#79), which was written after three
+    unasked rounds. Its stopping rule is kept, but in a form that doesn't halt
+    long unattended runs after the first review.
+- **Agents may resolve each other's merge conflicts with proof of no
+  regression (2026-12-04, Claude, #87).**
+  - **The ask:** the user sat between "owned files only" and "resolve
+    anything". Resolve a conflict when it comes purely from agents and
+    introduces no regression; a human in the mix stops.
+  - **What changed:** this replaces the contradiction between "never
+    auto-resolve" and "an integrator can resolve conflicts".
+    - Agents commit with `git commit --trailer "Agent: <name>"`, and
+      `converge.sh` merges carry the trailer too.
+    - `swarm provenance <branch>` must report agents only before any
+      resolution.
+    - The merged result must pass the project's checks, with nothing that
+      passed before now failing.
+    - `converge.sh` also clears a conflict marker once the branch has been
+      merged by hand.
+  - **Rejected:**
+    - Regenerable files only, which stalls on every code conflict.
+    - Resolve anything with a refuter on the result, which could overwrite the
+      user's edit.
+    - A hand-written git recipe in prose, which was wrong twice in review.
+- **"pushes" is an external send** in the Gates list, next to commits. Claude
+  Code's `--bg` sessions push unless told otherwise.
 - **Cross-vendor review goes to the flagship; tiers by the median board
   (2026-10-27, Claude).** The ask: Gemini 4 Argon, Google's flagship, came out
   T2 because the boards split (Artificial Analysis below Opus; Vals and a
