@@ -72,6 +72,17 @@ so the log reads as the project's decision history, not just a list of diffs.
   never route UI copy to it).
 
 ### Changed
+- **Follow-ups to swarms (2026-12-13, Claude, #92).** The ask: fix the gaps
+  left after #87. What changed: the install lock wins by an exclusive create,
+  as `swarm`'s does, after Ubuntu 26.04's `mkdir` let two racers both win. The
+  teams playbook says what to do when `orchestration.md` is switched off. The
+  Gates list makes pushes and pull requests the send, and a local WIP commit on
+  the agent's own branch isn't one, which resolves the clash with "commit WIP
+  often". The playbook records the results of checks P1–P3: Opus 5.5 needs
+  `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` for the task list, Codex ignores a role's
+  `sandbox_mode`, and the Workflow tool was absent headless. Rejected: keeping
+  "commits" in the gate, which left unattended runs choosing which rule to
+  break.
 - **`/goal` and `/loop` ship under both autonomy postures (2026-12-12, Claude,
   #89).** The ask: balanced should still use `/goal` and `/loop`, because they
   are extremely useful. What changed: the Long-running work section and the
