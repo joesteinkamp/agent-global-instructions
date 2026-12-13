@@ -19,7 +19,7 @@ cat > /dev/null   # drain stdin; nothing in the payload changes the message
 command -v jq >/dev/null 2>&1 || exit 0
 case "$PLATFORM" in claude|codex|cursor) ;; *) exit 0;; esac
 
-ctx='Long-autonomy reminder (the full rules are in your global instructions, Long-running work): work with a checkable end state gets a pre-filled `/goal <condition>` line for the user to paste — offer it at kickoff, at the top of the reply, then start anyway; work that is only a recurring check gets a `/loop` you start yourself. Either way, write the done-condition first, and gates still apply inside every iteration.'
+ctx='Long-autonomy reminder (the full rules are in your global instructions, Long-running work): work with a checkable end state gets a pre-filled `/goal <condition>` line for the user to paste (in Cursor, only if the build has `/goal`) — offer it at kickoff, at the top of the reply, then start anyway, and offer it instead of asking "want me to keep going?"; work that is only a recurring check gets a `/loop` you start yourself. Either way, write the done-condition first, and gates still apply inside every iteration.'
 
 if [ "$PLATFORM" = "cursor" ]; then
   jq -nc --arg c "$ctx" '{additional_context:$c}'

@@ -41,7 +41,8 @@ fi
 # The registered memory store (setup-memory-os.sh writes ~/.ai/memory-os).
 # Session lessons are no longer injected (2026-12-13): nothing has written one
 # since the survey was removed, and a lesson that became a rule was replayed
-# on top of the rule every session. Corrections now become eval cases.
+# on top of the rule every session. Corrections now go to instruction wording,
+# memory, or (in a project with evals/) an eval case.
 lib="$(cd "$(dirname "$0")" && pwd)/memory-os.sh"
 if [ -f "$lib" ]; then
   # shellcheck source=hooks/memory-os.sh

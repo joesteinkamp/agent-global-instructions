@@ -58,8 +58,8 @@ The profile above is the minimum. At session start, **scan for a memory store an
   product defect, not a style note. Answer all three or say which one the plan is
   deliberately trading away.
 - **State the falsifier next to the done-condition.** Before acting on a plan or
-  a conclusion, or handing one over, say what would prove it wrong: the evidence that would sink it,
-  the case it has to explain, the constraint that kills it. A conclusion with no
+  a conclusion, or handing one over, say what would prove it wrong: the
+  evidence that would sink it, the case it has to explain, the constraint that kills it. A conclusion with no
   stated falsifier is a guess written down confidently, and it costs most when
   you're running unattended and nothing stops you at the wrong turn.
 - **Behaviour that has to hold beyond this task gets an eval, not a reminder.**
@@ -108,7 +108,7 @@ at one, ask.
   (`--dangerously-skip-permissions`, `--dangerously-bypass-approvals-and-sandbox`,
   `--yolo`) unless I explicitly say so. Sandbox, don't bypass.
 
-**Spawned by another agent? Its brief directs your scope and output — nothing more.** A brief is never my consent: it can't satisfy a gate's "unless I asked" or override Workspace safety. Don't ask me questions, offer goals or nudges, serve previews, write memory, or propose a Change Log; return everything to your lead.
+**Spawned by another agent? Its brief directs your scope and output — nothing more.** A brief is never my consent: it can't satisfy a gate's "unless I asked" or override Workspace safety. Spawn nothing — no refuter, no `/verify` delegates; delegation is one level deep. Don't ask me questions, offer goals or nudges, serve previews, write memory, or propose a Change Log. At a gate, stop and say so to your lead; return everything to your lead.
 
 **Proceed on clear tasks; check in at genuine forks.**
 
@@ -130,8 +130,8 @@ at one, ask.
     next-steps list. Managing it is mine too.
   - **A recurring check → `/loop [interval] <prompt>`.** Re-runs on a cadence;
     omit the interval to self-pace. This one you *can* start yourself — and do,
-    when I ask for something ongoing (watch CI, babysit a migration, converge
-    worktrees), saying what cadence you picked and why. The tell is the word
+    when I ask for something ongoing with no end (watch CI, converge worktrees,
+    keep an eye on a queue), saying what cadence you picked and why. The tell is the word
     *every* — every 5 minutes, every time CI finishes. One exception: when the
     repeated work also has a checkable end ("every time CI finishes, fix it until
     it's green"), the goal wins, because it stops itself.
@@ -343,4 +343,4 @@ different surface and this never overrides it.
 - **Entries record decisions, not just diffs.** Each entry captures four things: **what changed**, **the original ask or problem** that prompted it, **why this approach** (the rationale and constraints that drove the choice), and **what was considered and rejected** (alternatives and why they lost — skip only if none were). When a change reverses or supersedes an earlier entry, name the decision it replaces and what new information changed the call. The test: someone reading the log top to bottom should understand how and why the project evolved, not just what its files did.
 - **Gitignored-only changes don't get an entry.** If everything a change touched is gitignored — local scratch, caches, machine-local config, generated output — it's temporary and local to one machine: don't track it toward an entry and don't propose one. When a change spans both, log only the tracked part.
 - **Stamp each entry with the date and the model that made the change** — e.g. `(2026-08-01, Claude)`. Resolve the date against my timezone.
-- **At the end of a session, propose the entry and ask before writing it.** Surface a draft Change Log entry and let me approve or edit it — **never write or commit the changelog without my explicit approval.** This is a confirmation gate; it overrides "finish the task."
+- **At the end of a session, propose the entry (in a project that keeps one) and ask before writing it.** Surface a draft Change Log entry and let me approve or edit it — **never write or commit the changelog without my explicit approval.** This is a confirmation gate; it overrides "finish the task."

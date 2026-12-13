@@ -2,7 +2,7 @@
 # Write the memoryOS registry — ~/.ai/memory-os — naming the memory store agents
 # read before anything personal on THIS machine. load-memory.sh points sessions
 # at it. (It also used to name where session lessons landed; that channel was
-# removed on 2026-12-13 — corrections now become eval cases.)
+# removed on 2026-12-13 — corrections now go to instruction wording, memory, or an eval case.)
 #
 #   ./setup-memory-os.sh            # detect, confirm interactively
 #   ./setup-memory-os.sh --yes      # no prompt: a plain markdown store at ~/.ai-memory
@@ -44,7 +44,7 @@ fi
 type="markdown"; path="$HOME/.ai-memory"
 if [ -z "$yes" ] && [ -t 0 ]; then
   det=""; [ -d "$HOME/.hermes" ] && det=1
-  echo "Which memory store should agents read before anything personal ?"
+  echo "Which memory store should agents read before anything personal?"
   echo "  1) markdown — a plain directory (default ~/.ai-memory)"
   echo "  2) obsidian — a vault directory"
   echo "  3) notion — local markdown mirror; agent syncs via Notion MCP"
