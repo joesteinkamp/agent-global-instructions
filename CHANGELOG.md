@@ -72,6 +72,26 @@ so the log reads as the project's decision history, not just a list of diffs.
   never route UI copy to it).
 
 ### Changed
+- **Grok Build replaces Cursor's `agent` CLI (2026-12-13, Claude).**
+  The ask: "'grok' has replaced 'agent'" — move the instructions and tooling
+  to the new name.
+  - **What changed:** the CLI roster and plan probe prefer `grok` (then
+    `agent`, then `cursor-agent`) and read Grok's colon-less
+    `Subscription Tier   Free`. `MODEL-ROUTING.md`'s flag table, the
+    delegate launch form and gotchas in `orchestration.md`, `agent-teams.md`,
+    the skills' CLI fallback lists, and the catalog contract's known `cli`
+    values all name `grok`. Three new tests.
+  - **Why this approach:** each instruction was checked on a real host first.
+    `--sandbox workspace` keeps a reviewer's repo read-only, `--add-dir` is
+    refused under a sandbox profile, one headless permission refusal ends the
+    run with `is_error`, and grok silently inherits Claude Code's MCP servers
+    (trading included) unless `GROK_CLAUDE_MCPS_ENABLED=0` or a strict
+    profile hides them.
+  - **Considered and rejected:** dropping `agent`/`cursor-agent` outright
+    (older installs still only have those names); porting the installer's
+    Cursor hooks and roles to `~/.grok` in the same change (Grok Build already
+    reads Claude Code's, so that's a separate cleanup).
+
 - **`/verify` reports move out of the project tree (2026-12-12, Claude, #97).**
   The ask: once `/verify` ran before every material handoff (#90), its in-tree
   `verify/` report blocked unforced worktree removal, cluttered `git status`,
