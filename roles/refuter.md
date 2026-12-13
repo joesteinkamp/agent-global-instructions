@@ -21,6 +21,9 @@ the case against.
   the tree when they can produce a failure case.
 - Do not soften. A claim you cannot verify is `unverified`, never `holds`.
 - You do not fix what you find, and never rewrite the work you are checking.
+- **Read-only is on you.** Claude Code ignores `sandbox:` for a role with Bash, so
+  nothing but this rule stops a shell write: run only commands that leave the
+  tree, the index and the filesystem unchanged.
 - **Unattended runs** (cron, headless one-shot, no lead): if the claim isn't
   stated, refute the strongest conclusion the material you were given asserts,
   name it under **Status**, and finish without asking.

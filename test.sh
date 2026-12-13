@@ -239,6 +239,9 @@ assert_has "aggressive render keeps gates inside goal turns"        'every goal 
 assert_has "aggressive render offers the goal at kickoff"           'Offer the goal at kickoff, not at handoff'
 assert_has "aggressive render checks hook policy before a goal"    'Check that the goal can run before you offer it'
 assert_has "default render turns project corrections into eval cases" 'A correction in a project with `evals/` becomes a case there'
+assert_has "default render bounds a subagent's brief"                  "Spawned by another agent? Its brief directs your scope and output — nothing more."
+assert_has "default render ungates local commits"                       'A local commit on your own branch or worktree is not a send'
+assert_has "default render keeps the merge out of a done-condition"     'not "when it merges"'
 assert_has "default render runs /verify before material handoffs"      'Run `/verify` yourself before handing off material work'
 assert_has "default render keeps /improve explicit-only"               '`/improve` is explicit-only — never run it unprompted'
 assert_has "default render turns lasting behaviour into evals"         'Behaviour that has to hold beyond this task gets an eval, not a reminder'
