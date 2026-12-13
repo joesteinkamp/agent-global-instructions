@@ -7,12 +7,17 @@ Changed files: run `git --no-pager diff --stat HEAD 2>/dev/null`
 Untracked: run `git --no-pager status --porcelain 2>/dev/null | grep '^??' || true`
 Recent commits: run `git --no-pager log --oneline -10 2>/dev/null`
 Project briefs: run `ls PRODUCT.md DESIGN.md DESIGN.json CODE.md AGENT.md guardrails 2>/dev/null || true`
-Prior runs: run `ls -dt verify/*/ 2>/dev/null | head -3 || true`
+Prior runs: run `d="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; ls -dt ~/.ai-context/"$(basename "${d%/.git}")"-verify/*/report.html 2>/dev/null | head -3 || true`
 
 **Verify** grades the recent work as a **product increment** — not "does the diff compile" (that's the
 floor) and not code taste (that's `/improve`), but *how well does this actually serve the user's goal for
 this session?* Evidence is the foundation, the briefs are reference, and the honest yardstick is the goal
 this piece of work set out to hit. Use any focus supplied in the user request.
+
+**Where its files live:** `<repo>` below is the main checkout's directory name, the same from every worktree
+of the repo (`d="$(git rev-parse --path-format=absolute --git-common-dir)"; basename "${d%/.git}"`).
+Everything this skill writes goes under `~/.ai-context/<repo>-verify/`, **never into the project tree**: an
+untracked report blocks an unforced `git worktree remove`, shows up in `git status`, and can get committed.
 
 **Synchronous by default — verify is a handoff gate, not a report.** Its whole value is blocking "done":
 work isn't verified until this pass finishes, so run it inline and don't hand off around it. The **`--bg`**
@@ -101,7 +106,7 @@ up**. Grade A–F; an **A** means you'd ship it proudly, not merely that it work
   `radius`, `shadow`, `breakpoints`, `motion`.)*
 - **Product fit** — does it cohere with the rest of the product and hold to `CODE.md` / `guardrails`
   conventions? Confirm it didn't **regress adjacent flows**: pixel-diff the screenshots against a baseline
-  (prior `verify/` run, or the same routes rebuilt from the default branch) and surface any unintended change
+  (a prior report under `~/.ai-context/<repo>-verify/`, or the same routes rebuilt from the default branch) and surface any unintended change
   with a before/after.
 
 **Second opinion — a model must not solely grade its own work.** Read the installed-CLI roster
@@ -125,7 +130,7 @@ advanced past the docs → name the doc + section to update) or **drift** (an un
 still-valid intent → a defect). This is how the project stays honest as code outruns documentation.
 
 ### 5. Report as an HTML artifact
-The report is an artifact, not chat. Write `verify/<slug>-YYYY-MM-DD/` (`report.html`, self-contained, plus
+The report is an artifact, not chat. Write `~/.ai-context/<repo>-verify/<slug>-YYYY-MM-DD/` (`report.html`, self-contained, plus
 the raw `screenshots/`): the **overall product grade**, the per-dimension grades each with one line of
 evidence, the top gaps holding the grade down, the docs-to-update list, and the visual evidence (responsive
 contact sheet, visual-regression before/afters, design diffs, console logs). Attended, serve it per my

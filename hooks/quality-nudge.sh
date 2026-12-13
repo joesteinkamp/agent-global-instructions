@@ -90,8 +90,12 @@ notes=""
 ui_min_lines="${QUALITY_UI_MIN_LINES:-80}"
 ui_files="$(printf '%s\n' "$code_files" | grep -Ei "$ui_re" || true)"
 if [ -n "$ui_files" ] && [ "$lines" -ge "$ui_min_lines" ]; then
+  # /verify writes reports outside the tree, keyed by the main checkout's name
+  # so every worktree of a repo shares one report dir (skills/verify/SKILL.md).
+  common="$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+  if [ -n "$common" ]; then repo_name="$(basename "${common%/.git}")"; else repo_name="$(basename "$cwd")"; fi
   report=""
-  for r in "$cwd"/verify/*/report.html; do
+  for r in "$HOME/.ai-context/$repo_name-verify"/*/report.html; do
     [ -e "$r" ] || continue
     if [ -z "$report" ] || [ "$r" -nt "$report" ]; then report="$r"; fi
   done

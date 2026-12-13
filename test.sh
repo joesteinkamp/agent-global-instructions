@@ -1261,15 +1261,35 @@ PYEOF
       bad "quality-nudge is advisory, non-blocking, and once per diff"
     fi
 
-    # A verify report newer than all UI files removes only the verify suggestion;
-    # the material-change advisory can still mention the Change Log gate.
-    QNF="$(mktemp -d)"; mkdir -p "$QN/verify/run"; touch "$QN/verify/run/report.html"
-    qfresh="$(printf '{"cwd":"%s"}' "$QN" | AI_NUDGE_STATE="$QNF" HOOK_PLATFORM=codex bash "$DIR/hooks/quality-nudge.sh" 2>/dev/null)"
-    if printf '%s' "$qfresh" | jq -e '.continue==true and (.systemMessage|contains("verification pass")|not)' >/dev/null 2>&1; then
-      ok "quality-nudge respects fresh verify evidence"
+    # Verify reports live outside the tree, in ~/.ai-context/<main checkout name>-verify/.
+    # A report left in the tree's old verify/ dir no longer counts as evidence.
+    QNH="$(mktemp -d)"; QNF="$(mktemp -d)"
+    mkdir -p "$QN/verify/run"; touch "$QN/verify/run/report.html"
+    qintree="$(printf '{"cwd":"%s"}' "$QN" | HOME="$QNH" AI_NUDGE_STATE="$QNF" HOOK_PLATFORM=codex bash "$DIR/hooks/quality-nudge.sh" 2>/dev/null)"
+    rm -rf "$QN/verify"
+    if printf '%s' "$qintree" | jq -e '.systemMessage|test("run /verify")' >/dev/null 2>&1; then
+      ok "quality-nudge ignores a report left inside the project tree"
     else
-      bad "quality-nudge respects fresh verify evidence"
+      bad "quality-nudge ignores a report left inside the project tree"
     fi
+
+    # A newer report in the context dir removes only the verify suggestion, and a
+    # worktree of the repo finds it too (keyed by the main checkout's name).
+    QNF="$(mktemp -d)"; mkdir -p "$QNH/.ai-context/$(basename "$QN")-verify/run"
+    touch "$QNH/.ai-context/$(basename "$QN")-verify/run/report.html"
+    qfresh="$(printf '{"cwd":"%s"}' "$QN" | HOME="$QNH" AI_NUDGE_STATE="$QNF" HOOK_PLATFORM=codex bash "$DIR/hooks/quality-nudge.sh" 2>/dev/null)"
+    QNW="$(mktemp -d)/wt"; git -C "$QN" worktree add -q --detach "$QNW" >/dev/null 2>&1
+    cp -R "$QN/src" "$QNW/"; touch -r "$QN/src/components/C1.css" "$QNW"/src/components/*.css
+    touch "$QNH/.ai-context/$(basename "$QN")-verify/run/report.html"
+    QNF2="$(mktemp -d)"
+    qwt="$(printf '{"cwd":"%s"}' "$QNW" | HOME="$QNH" AI_NUDGE_STATE="$QNF2" HOOK_PLATFORM=codex bash "$DIR/hooks/quality-nudge.sh" 2>/dev/null)"
+    if printf '%s' "$qfresh" | jq -e '.continue==true and (.systemMessage|test("run /verify")|not)' >/dev/null 2>&1 \
+       && printf '%s' "$qwt" | jq -e '.continue==true and (.systemMessage|test("run /verify")|not)' >/dev/null 2>&1; then
+      ok "quality-nudge finds fresh verify evidence in ~/.ai-context, from any worktree"
+    else
+      bad "quality-nudge finds fresh verify evidence in ~/.ai-context, from any worktree"
+    fi
+    git -C "$QN" worktree remove --force "$QNW" >/dev/null 2>&1
 
     QNC="$(mktemp -d)"; QNCS="$(mktemp -d)"
     ( cd "$QNC" && git init -q && git config user.email t@t.t && git config user.name t \
@@ -1320,7 +1340,7 @@ PYEOF
       bad "quality-nudge honors and consumes its skip marker"
     fi
 
-    rm -rf "$QN" "$QNS" "$QNF" "$QNC" "$QNCS" "$QS" "$QSS" "$QD" "$QDS" "$QA" "$QAS" "$QNK"
+    rm -rf "$QN" "$QNS" "$QNF" "$QNF2" "$QNH" "$(dirname "$QNW")" "$QNC" "$QNCS" "$QS" "$QSS" "$QD" "$QDS" "$QA" "$QAS" "$QNK"
   fi
 
   # uninstall reverses hooks, permissions, and commands cleanly.
