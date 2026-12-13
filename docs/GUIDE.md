@@ -83,8 +83,9 @@ Independent parts — use any subset; `./install.sh` wires them all:
 
 Rendered output (`AGENTS.md`, `CLAUDE.md`), your `my-context.env`,
 `extras.local.md`, `mcp-rules.local`, the generated role ports, and the
-`verify/` + `audits/` artifacts are **gitignored** — they're personal or
-generated; produce them locally. Want to see finished output first? Read
+`audits/` artifacts are **gitignored** — they're personal or generated;
+produce them locally. (`/verify` reports never land in a project tree: they go
+to `~/.ai-context/<repo>-verify/`.) Want to see finished output first? Read
 [`examples/aggressive-tailscale.md`](../examples/aggressive-tailscale.md)
 (aggressive autonomy, Tailscale serving, all sections on) or
 [`examples/balanced-local.md`](../examples/balanced-local.md) (balanced
@@ -325,7 +326,8 @@ point polishing a change that doesn't render).
   ⑤ conforms to the briefs (`PRODUCT.md`/`DESIGN.md`/`CODE.md` + guardrails —
   pairs with the [project-starter-pack](https://github.com/joesteinkamp/project-starter-pack));
   ⑥ does what it claimed (re-runs the PR/task acceptance criteria). It writes a
-  self-contained `verify/<slug>-<date>/report.html` and serves it over your
+  self-contained `~/.ai-context/<repo>-verify/<slug>-<date>/report.html` — outside
+  the tree, so it never blocks a worktree's removal or gets committed — and serves it over your
   preview method — verdict + link inline, findings in the artifact. It stays
   **synchronous by default** — verify is a handoff gate, and a gate that hasn't
   finished can't gate. `/verify --bg` is the escape hatch for long runs:
