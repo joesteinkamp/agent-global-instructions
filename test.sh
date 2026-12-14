@@ -4306,6 +4306,7 @@ mkdir -p "$PH/bin"
 printf '#!/bin/sh\nshift; exec "$@"\n' > "$PH/bin/timeout"
 printf '#!/bin/sh\n[ "$1" = about ] && printf "About Grok Build\\n\\nSubscription Tier   Free\\n"\n' > "$PH/bin/grok"
 chmod +x "$PH/bin/timeout" "$PH/bin/grok"
+# shellcheck disable=SC2031
 [ "$(HOME="$PH" PATH="$PH/bin:$PATH" bash -c "
     lc() { printf '%s' \"\$1\" | tr '[:upper:]' '[:lower:]'; }
     $(sed -n '/^detect_pool_plan() {/,/^}/p' "$DIR/customize.sh")
