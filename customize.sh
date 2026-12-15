@@ -478,8 +478,9 @@ detect_pool_plan() {  # $1 = roster CLI name — prints the plan
                           | .["https://api.openai.com/auth"].chatgpt_plan_type // "")
                      catch "")
              end' "$HOME/.codex/auth.json" 2>/dev/null)" ;;
-    agent|cursor-agent)
-      # `about` asks Cursor's account API, not a model. Skipped under
+    grok|agent|cursor-agent)
+      # `about` asks the account API (Grok Build, formerly Cursor), not a model.
+      # Grok Build prints `Subscription Tier   Free` (no colon). Skipped under
       # AIGI_NO_PROBE, like every other probe here.
       # The shim path covers a macOS shell whose PATH lacks ~/.local/bin yet.
       for t in timeout gtimeout "$HOME/.local/bin/timeout"; do
@@ -827,9 +828,10 @@ write_global() {
   elif { for c in codex agy claude; do
          command -v "$c" >/dev/null 2>&1 && printf '%s\n' "$c"
        done
-       # Cursor's CLI brands itself `agent` (older installs: `cursor-agent`) —
-       # emit whichever name this machine can invoke, once.
-       for c in agent cursor-agent; do
+       # Cursor's CLI is now Grok Build, invoked as `grok` (it still answers to
+       # `agent`; older installs only have `agent` or `cursor-agent`) — emit
+       # whichever name this machine can invoke, newest first, once.
+       for c in grok agent cursor-agent; do
          command -v "$c" >/dev/null 2>&1 && { printf '%s\n' "$c"; break; }
        done
        # Registered local models behind the `lm` shim count as one delegate.

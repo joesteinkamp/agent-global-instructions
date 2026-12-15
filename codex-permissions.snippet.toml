@@ -15,7 +15,7 @@ sandbox_mode = "workspace-write"
 # platform (seatbelt on macOS, bubblewrap/landlock on Linux) — and a network-
 # starved agent CLI does not fail, it retries silently until something kills it.
 # That makes this the single setting that decides whether the cross-CLI
-# delegation in ~/.ai/orchestration.md works at all: `claude -p` / `agent -p` /
+# delegation in ~/.ai/orchestration.md works at all: `claude -p` / `grok -p` /
 # `codex exec` are network clients, so with it off every delegate hangs and the
 # orchestrator reports that they "never responded". Headless `codex exec` runs
 # at approval=never, so the per-command escalation path cannot rescue it either.

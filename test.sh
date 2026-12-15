@@ -2924,6 +2924,15 @@ pt_global "$PTH/h3" "$PTH/none"
 grep -q mine "$PTH/h3/.local/bin/timeout" 2>/dev/null \
   && ok "--global never touches a foreign ~/.local/bin/timeout" \
   || bad "--global never touches a foreign ~/.local/bin/timeout"
+# The delegate roster names Cursor's renamed CLI once, newest name first: a
+# machine with `grok` (which still answers to `agent`) lists `grok` only.
+mkdir -p "$PTH/cur" && for _n in grok agent cursor-agent; do
+  printf '#!/bin/sh\nexit 0\n' > "$PTH/cur/$_n"; chmod +x "$PTH/cur/$_n"; done
+pt_global "$PTH/h4" "$PTH/cur:$PTH/real:$PTH/none"
+[ "$(grep -cxE 'grok|agent|cursor-agent' "$PTH/h4/.ai/clis" 2>/dev/null)" = 1 ] \
+  && grep -qx grok "$PTH/h4/.ai/clis" \
+  && ok "--global lists Grok Build once, as grok, in the CLI roster" \
+  || bad "--global lists Grok Build once, as grok, in the CLI roster ($(tr '\n' ' ' < "$PTH/h4/.ai/clis" 2>/dev/null))"
 rm -rf "$PTH"
 
 # ---- worktree reaper: proof-of-merge, and everything that is not proof ------
@@ -4124,8 +4133,8 @@ ct_tripwire() {
         ((.models // [])[] | (.name | select(test("^(Example|Sample) ") | not) | bad("model name"; .)),
                              (.family | select(test("^(Example|Sample)") or . == "varies" | not) | bad("family"; .)),
                              (.reach[]? | (.model | select(test("^((example|sample)-[a-z0-9.-]+|large|medium|auto)$") | not) | bad("reach model"; .)),
-                                          (.cli | select(IN("claude","codex","agent","agy","lm") | not) | bad("reach cli"; .)))),
-        ((.accounts // [])[] | .cli | select(IN("claude","codex","agent","agy","lm") | not) | bad("account cli"; .)),
+                                          (.cli | select(IN("claude","codex","grok","agent","agy","lm") | not) | bad("reach cli"; .)))),
+        ((.accounts // [])[] | .cli | select(IN("claude","codex","grok","agent","agy","lm") | not) | bad("account cli"; .)),
         (((.unreachable // []) + (.notRouted // []))[] | .name | select(test("^(Example|Sample) ") | not) | bad("listed name"; .)),
         ((.sources // [])[] | .name | select(test("^Example ") | not) | bad("source name"; .))' "$f" 2>/dev/null;;
     *) strings="$(cat "$f")";;
@@ -4288,6 +4297,22 @@ pp_case "no codex login reads as unknown" - unknown
 [ "$(pp_run "$PH" 'detect_pool_plan agent')" = unknown ] \
   && ok "pools: Cursor's account isn't queried under AIGI_NO_PROBE" \
   || bad "pools: Cursor's account isn't queried under AIGI_NO_PROBE"
+[ "$(pp_run "$PH" 'detect_pool_plan grok')" = unknown ] \
+  && ok "pools: Grok Build's account isn't queried under AIGI_NO_PROBE" \
+  || bad "pools: Grok Build's account isn't queried under AIGI_NO_PROBE"
+# Grok Build (Cursor's CLI, renamed `grok`) prints the plan with no colon:
+# `Subscription Tier   Free`. A stub on PATH stands in for the account API.
+mkdir -p "$PH/bin"
+printf '#!/bin/sh\nshift; exec "$@"\n' > "$PH/bin/timeout"
+printf '#!/bin/sh\n[ "$1" = about ] && printf "About Grok Build\\n\\nSubscription Tier   Free\\n"\n' > "$PH/bin/grok"
+chmod +x "$PH/bin/timeout" "$PH/bin/grok"
+# shellcheck disable=SC2031
+[ "$(HOME="$PH" PATH="$PH/bin:$PATH" bash -c "
+    lc() { printf '%s' \"\$1\" | tr '[:upper:]' '[:lower:]'; }
+    $(sed -n '/^detect_pool_plan() {/,/^}/p' "$DIR/customize.sh")
+    detect_pool_plan grok")" = free ] \
+  && ok "pools: Grok Build's colon-less 'Subscription Tier   Free' reads as free" \
+  || bad "pools: Grok Build's colon-less 'Subscription Tier   Free' reads as free"
 printf 'codex|free|locked|2999-01-01|try again later\nagy|unknown|locked|2000-01-01|old\n' > "$PH/pools"
 [ "$(pp_run "$PH" "kept_pool_lock codex '$PH/pools'")" = 'locked|2999-01-01|try again later' ] \
   && ok "pools: a lock whose date hasn't passed survives a reinstall" \

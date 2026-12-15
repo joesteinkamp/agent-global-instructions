@@ -47,8 +47,8 @@ Rules for a reader of the catalog:
   tier the preferred model first. `reach[]` is ordered the same way.
 - `reach[].command` is for people. Never execute it or build an argument list
   from it; use `cli`, `model`, `effortStyle` and `efforts`.
-- `cli` is an open string. Known values: `claude`, `codex`, `agent` (Cursor CLI),
-  `agy` (Antigravity), `lm` (local models).
+- `cli` is an open string. Known values: `claude`, `codex`, `grok` (Grok Build),
+  `agent` (the Cursor CLI before it became Grok Build), `agy` (Antigravity), `lm` (local models).
 - `routable: false` marks auto-style models whose backend varies; don't route
   tiered work to them. `pinned: true` means the user fixed the tier.
 - `flagship: true` (optional, at most one per family) marks the model the
