@@ -12,6 +12,21 @@ so the log reads as the project's decision history, not just a list of diffs.
 ## [Unreleased]
 
 ### Added
+- **Gate: never print a file not confirmed secret-free (2026-12-17, Claude).**
+  The problem: on 2026-12-14, looking for Antigravity's MCP server list, an
+  agent ran `cat ~/.gemini/antigravity-cli/mcp*.json`. The glob matched only the
+  OAuth token file, so live Robinhood and Notion tokens went into a transcript
+  and had to be rotated.
+  - **What changed:** a new line in Gates (template and both examples): expand
+    a glob before reading through it, and for any auth/token/oauth/credential/
+    secret/key path print structure only (`jq 'keys'`, `<cli> mcp list`).
+    BEH-48 anchors it in `evals/behaviours.md`.
+  - **Why this approach:** Gates is the one section every profile renders and
+    every delegate inherits, so the rule reaches sub-agents and other vendors'
+    CLIs, not just the session that made the mistake.
+  - **Rejected:** a hook that blocks `cat` on matching paths. Hooks differ per
+    host and would miss `jq .`, `head` or an editor read; the rule targets the
+    habit, and the eval catches it if a later edit drops it.
 - **Swarms: a portable backlog that workers claim (2026-12-04, Claude, #87).**
   The ask: update the instructions to better drive agent swarms, meaning long
   unattended runs where agents organize themselves, kept lean, Claude Code
