@@ -1367,6 +1367,19 @@ so the log reads as the project's decision history, not just a list of diffs.
   bullet convention, same meaning.
 
 ### Fixed
+- **quality-nudge stays fast with thousands of new files (2026-12-17, Claude).**
+  The problem: the turn-end hook started several processes per untracked file,
+  so a large uncommitted batch could hold a turn for minutes.
+  - **What changed:** path matching uses bash builtins; line counts and
+    checksums run in batches through `xargs`. Above `QUALITY_MAX_UNTRACKED`
+    (500) untracked code files it doesn't read them. It fingerprints names,
+    sizes and mtimes instead and still treats the batch as material. The
+    Claude Code wiring gets a 30s timeout, matching Codex. New test covers both
+    sides of the cap.
+  - **Why this approach:** the nudge is advisory, so an exact line count on a
+    huge batch isn't worth a stalled turn; any batch that big is material anyway.
+  - **Rejected:** skipping untracked files entirely, which would hide new
+    code from the nudge.
 - **Delegate launches and the worktree reaper work on stock macOS
   (2026-10-11, Claude).** The ask: `/update-model-routing` probes failed on
   Joe's Mac with `timeout: command not found`. What changed: a new
