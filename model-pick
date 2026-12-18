@@ -80,9 +80,14 @@ P="$( { [ -f "$AI_DIR/pools" ] && cat "$AI_DIR/pools"; } 2>/dev/null | jq -R -s 
   split("\n") | map(select(length>0) | split("|") | {cli:(.[0]|gsub("^\\s+|\\s+$";"")), plan:((.[1]//"unknown")|ascii_downcase|gsub("\\s";"")),
     status:((.[2]//"ok")|ascii_downcase|gsub("\\s";"")), until:((.[3]//"")|gsub("\\s";""))})' 2>/dev/null || echo '[]')"
 apps="${APPS:-}"
-if [ -z "$apps" ] && [ -f "$HOME/.config/agent-global-instructions/my-context.env" ]; then
-  apps="$(sed -n 's/^APPS=["'"'"']\{0,1\}\([^"'"'"']*\).*/\1/p' "$HOME/.config/agent-global-instructions/my-context.env" | tail -1)"
+if [ -z "$apps" ]; then
+  for envf in "$AI_DIR/install-state/layers/my-context.env" "$HOME/.config/agent-global-instructions/my-context.env"; do
+    [ -f "$envf" ] || continue
+    apps="$(sed -n 's/^APPS=["'"'"']\{0,1\}\([^"'"'"']*\).*/\1/p' "$envf" | tail -1)"; break
+  done
 fi
+# Fix 8: say so when this machine has no catalog yet, instead of "no CLI here reaches it" for everything.
+nocat=0; [ -f "$AI_DIR/model-catalog.json" ] || nocat=1
 today="$(date +%Y-%m-%d)"
 dj="$(printf '%s\n' ${demands[@]+"${demands[@]}"} | jq -R -s 'split("\n")|map(select(length>0))')"
 
@@ -91,7 +96,7 @@ result="$(jq -n \
   --argjson C "$C" --argjson H "$H" --argjson P "$P" --argjson demands "$dj" \
   --arg kind "$kind" --arg tier "$tier" --arg refute "$refute" --argjson fanout "$fanout" \
   --arg apps "$apps" --arg today "$today" --argjson now "$now" \
-  --arg ignore "${AIGI_IGNORE_OBSERVATIONS:-0}" --arg ai "$AI_DIR" -f /dev/stdin <<'JQ'
+  --arg nocat "$nocat" --arg ignore "${AIGI_IGNORE_OBSERVATIONS:-0}" --arg ai "$AI_DIR" -f /dev/stdin <<'JQ'
 $S.models as $M | ($S.kinds[$kind] // {}) as $K |
 def tn: {"T1":1,"T2":2,"T3":3}[.] // 9;
 def tname: "T\(.)";
@@ -116,16 +121,21 @@ def stale($e): newer_exists($e.better) or newer_exists($e.worse);
     | sort_by(price($M[.])) [] | {id: ., tier: ($t|tn), group: $g} ] as $rated0
 
 # Apply active observations: put `better` directly above `worse`, promoting its tier, never demoting.
-| (reduce $active[] as $e ($rated0;
+| def apply_obs:
+    reduce $active[] as $e (.;
     (map(.id) | index($e.worse)) as $wi
+    | (map(.id) | index($e.better)) as $bi
     | if $wi == null then .
+      elif ($bi != null and $bi < $wi) then .
+      elif ((($M[$e.better].outputs // ["text"]) | index($K.requiredOutput // "text")) | not) then .
       else (.[$wi]) as $w
       | (map(select(.id == $e.better)) | first) as $b
       | (map(select(.id != $e.better))) as $rest
       | ($rest | map(.id) | index($e.worse)) as $wj
       | ({id: $e.better, tier: ([($b.tier // 9), $w.tier] | min), group: $w.group, observed: true}) as $nb
       | $rest[:$wj] + [$nb] + $rest[$wj:]
-      end)) as $rated
+      end);
+  (reduce range(0; ($active | length) + 1) as $_ ($rated0; apply_obs)) as $rated
 
 # Unrated models join at their overall tier, after the rated ones, if they can produce the kind's output.
 | ($rated | map(.id)) as $ratedIds
@@ -157,24 +167,26 @@ def stale($e): newer_exists($e.better) or newer_exists($e.worse);
         (($cm.reach // [])[] | . as $r | ($H.clis[$r.cli] // {status: "unknown"}) as $h
           | if ($h.status == "missing") then {type: "cli", cli: $r.cli, ok: false, why: "\($r.cli) not installed"}
             elif denied($r.cli; $r.model; $id) then {type: "cli", cli: $r.cli, ok: false, why: "\($r.cli) plan lacks it (cached refusal)"}
-            elif ($h.status == "logged-out") then {type: "cli", cli: $r.cli, ok: false, loggedOut: true, fix: ($h.login // "\($r.cli) login"), why: "\($r.cli) logged out"}
             elif locked($r.cli) then {type: "cli", cli: $r.cli, ok: false, why: "\($r.cli) pool locked until \(pool($r.cli).until)"}
             elif ($r.cli == "agy" and (($h.pools // {})[agypool($r.model)].remaining // 100) <= 0) then
               {type: "cli", cli: $r.cli, ok: false, why: "agy \(agypool($r.model)) quota at 0% until \(($h.pools // {})[agypool($r.model)].resetsAt // "reset")"}
             elif ($fanout and pool($r.cli).plan == "free") then {type: "cli", cli: $r.cli, ok: false, why: "\($r.cli) is a free pool, kept out of fan-out"}
+            elif ($h.status == "logged-out") then {type: "cli", cli: $r.cli, ok: false, loggedOut: true, fix: ($h.login // "\($r.cli) login"), why: "\($r.cli) logged out"}
             else {type: "cli", cli: $r.cli, ok: true, model: $r.model, effortStyle: $r.effortStyle, efforts: ($r.efforts // []), command: $r.command} end),
         # A CLI that normally reaches this model but is logged out, with no catalog row (never probed).
         (($m.cliHints // [])[] as $c | select(($cm.reach // []) | map(.cli) | index($c) | not)
           | ($H.clis[$c] // {}) as $h | select($h.status == "logged-out")
+          | select((denied($c; $id; $id) or locked($c) or ($fanout and pool($c).plan == "free")) | not)
+          | select(any(($C.unreachable // [])[]; .name == $m.name and ((.reason // "") | startswith($c + ":"))) | not)
           | {type: "cli", cli: $c, ok: false, loggedOut: true, fix: ($h.login // "\($c) login"), why: "\($c) logged out (never probed)"}),
-        (if ($m.apiKeyEnv // null) != null and (($H.apiKeys // {})[$m.apiKeyEnv] == true) and ($fanout | not)
+        (if ($m.apiKeyEnv // null) != null and (($H.apiKeys // {})[$m.apiKeyEnv] == true)
            then {type: "api", ok: true, env: $m.apiKeyEnv, model: $id} else empty end),
-        (($m.apps // [])[] as $a | select(($myApps | length) == 0 or ($myApps | index($a)))
+        (($m.apps // [])[] as $a | select($myApps | index($a))
           | {type: "app", app: $a, ok: false, why: "app-only (\($a))"}) ];
 
   # Tier walk.
-  (if $tier != "" then ($tier|tn)
-   elif $refute != "" then 1
+  (if $refute != "" then 1
+   elif $tier != "" then ($tier|tn)
    else ({"architecture":1,"frontend":1,"product-design":1,"build":2,"review":2,"research":2,
           "writing":2,"graphic-design":2,"motion-design":2,"mechanical":3}[$kind] // 2) end) as $t0
 | ([ $t0 ] + [ range($t0 - 1; 0; -1) ] + [ range($t0 + 1; 4) ]) as $walk
@@ -188,7 +200,8 @@ def stale($e): newer_exists($e.better) or newer_exists($e.worse);
 | if $win == null then
     {verdict: "none", exit: 4, kind: $kind,
      reasons: ([ $walked[] | "\($M[.id].name): \((.reach | map(.why) | join("; ")) // "no reach on this machine" | if . == "" then "no reach on this machine" else . end)" ]
-               | if length == 0 then ["no candidates for \($kind)"] else . end)}
+               | if length == 0 then ["no candidates for \($kind)"] else . end
+               | if $nocat == "1" then ["no model catalog on this machine yet: run /update-model-routing (reach) so model-pick knows which CLI reaches which model"] + . else . end)}
   elif ($win.reach | any(.ok) | not) then
     ($win.reach | map(select(.loggedOut == true)) | first) as $lo
     | {verdict: "login-needed", exit: 3, kind: $kind, model: $M[$win.id].name, cli: $lo.cli, fix: $lo.fix,
@@ -206,6 +219,7 @@ def stale($e): newer_exists($e.better) or newer_exists($e.worse);
           then "routing data is \(((now - (($S.generatedAt) + "T00:00:00Z" | fromdateiso8601)) / 86400) | floor) days old: run /update-model-routing" else empty end),
          (if $moved and $win.tier > $t0 then "no callable model at \($t0|tname); dropped to \($win.tier|tname)"
           elif $moved then "no callable model at \($t0|tname); escalated to \($win.tier|tname)" else empty end),
+         (if $nocat == "1" then "no model catalog on this machine yet: run /update-model-routing (reach)" else empty end),
          (if $degraded then "degraded refuter: no other-family T1 is callable here" else empty end),
          (if $K.evidence == "proxy" then "proxy kind: \($K.proxyNote)" elif $K.evidence == "unmeasured" then "unmeasured kind: installer order" else empty end) ]) as $warn
     | ($K.why[$win.id] // $M[$win.id].evidence // (if $win.unrated then "unrated in \($kind); overall \($win.tier|tname)" else "" end)) as $why

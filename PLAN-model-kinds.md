@@ -258,6 +258,7 @@ Bare invocation runs **both** modes (D11); `reach` or `strengths` runs one.
 | G18 | strengths 31 days old | pick + warning | no warning |
 | G19 | agy Claude pool 0%, Gemini pool healthy | Gemini models routable | all agy skipped |
 | G20 | review page with `<script>` in evidence | escaped | raw |
+| G21–G29 | Added after the 2026-12-18 verify: satisfied observation keeps order; wrong-output observation ignored; never-probed logged-out CLI the catalog rules out is skipped; empty APPS offers nothing; fan-out keeps API reach; refuter starts at T1 under --tier; logged-out with exit 1; no catalog names /update-model-routing; chained observations settle | as named | the pre-fix behaviour |
 Plus validator fixtures (cycle, unversioned id, unknown kind, rank group with unknown id) and behaviour anchors
 (`evals/run.sh` greps; static, as today).
 

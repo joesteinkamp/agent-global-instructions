@@ -142,7 +142,8 @@ subagents that inherit its model, runs the whole job at T2 without any error.
   types: `cli` (a CLI here runs it headless; `~/.ai/model-catalog.json`), `api`
   (an API key is set; presence only, never the value), and `app` (a person runs
   it, e.g. in the ChatGPT app; the apps signed in here are `APPS=` in
-  `my-context.env`). An app model is never callable by an agent.
+  `my-context.env`, and an empty list means none). An app model is never
+  callable by an agent. With no catalog yet, run `/update-model-routing` (reach).
 - **A health check reads logins and quota without spending any.** The
   SessionStart hook (or `~/.ai/model-health.sh` where hooks can't run) records
   each CLI's login, plan and per-pool quota in `~/.ai/model-health.json`, cached

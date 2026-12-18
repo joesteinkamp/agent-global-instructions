@@ -4500,7 +4500,7 @@ rt_j() { jq "$1" "$RT/ai/$2" > "$RT/tmp.json" && mv "$RT/tmp.json" "$RT/ai/$2"; 
 rt_run() {
   local bin="$1"; shift
   local out code
-  out="$(AIGI_AI_DIR="$RT/ai" AIGI_NO_PROBE="${RT_PROBE_OFF:-1}" AIGI_MODEL_HEALTH="${RT_HEALTH:-/nonexistent}" APPS="" HOME="$RT/home" \
+  out="$(AIGI_AI_DIR="$RT/ai" AIGI_NO_PROBE="${RT_PROBE_OFF:-1}" AIGI_MODEL_HEALTH="${RT_HEALTH:-/nonexistent}" APPS="${RT_APPS:-}" HOME="$RT/home" \
          bash "$bin" "$@" --json 2>/dev/null)"; code=$?
   printf '%s|%s|%s\n' "$code" \
     "$(printf '%s' "$out" | jq -r '.pick.name // .verdict // "none"' 2>/dev/null)" \
@@ -4535,7 +4535,7 @@ rt_mut g1  '([ $walk[] as $t | $all[] | select(.tier == $t) ]) as $walked' '([ $
 rt_mut g2  'ok: false, loggedOut: true, fix: ($h.login // "\($r.cli) login"), why: "\($r.cli) logged out"}' 'ok: false, why: "\($r.cli) logged out"}'
 rt_mut g2b 'elif ($win.reach | any(.ok) | not) then' 'elif ($win.reach | any(.loggedOut == true)) then'
 rt_mut g3  'elif denied($r.cli; $r.model; $id) then' 'elif false then'
-rt_mut g4  '| ($appc | map(select(.tier < $win.tier and $display)) | first) as $offer' '| ($appc | map(select(.tier < $win.tier or true)) | first) as $offer'
+rt_mut g4  '| ($appc | map(select(.tier < $win.tier and $display)) | first) as $offer' '| ($appc | map(select(.tier < $win.tier)) | first) as $offer'
 rt_mut g5  '| ($appc | map(select(.tier < $win.tier and $display)) | first) as $offer' '| ($appc | map(select(.tier < $win.tier - 5 and $display)) | first) as $offer'
 rt_mut g6  '| ($appc | map(select(.tier < $win.tier and $display)) | first) as $offer' '| ($appc | map(select(.tier <= $win.tier and $display)) | first) as $offer'
 rt_mut g7  '($cands | map(select($refute == "" or (($M[.id].family // "") | ascii_downcase) != ($refute | ascii_downcase)))) as $pool0' '($cands) as $pool0'
@@ -4551,8 +4551,25 @@ rt_mut g15 '[ "$age" -ge 86400 ] &&' '[ "$age" -ge 99999999999 ] &&'
 rt_mut g16 'elif locked($r.cli) then' 'elif false then'
 rt_mut g17 '($p.until == "" or $p.until >= $today)' '($p.until == "" or $p.until > $today)'
 rt_mut g18 '> 30*86400' '> 3000*86400'
+rt_mut g21 'elif ($bi != null and $bi < $wi) then .' 'elif false then .'
+rt_mut g22 'elif ((($M[$e.better].outputs // ["text"]) | index($K.requiredOutput // "text")) | not) then .' 'elif false then .'
+rt_mut g23 '| select(any(($C.unreachable // [])[]; .name == $m.name and ((.reason // "") | startswith($c + ":"))) | not)' ''
+rt_mut g24 'select($myApps | index($a))' 'select(($myApps | length) == 0 or ($myApps | index($a)))'
+rt_mut g25 '(($H.apiKeys // {})[$m.apiKeyEnv] == true)' '(($H.apiKeys // {})[$m.apiKeyEnv] == true) and ($fanout | not)'
+rt_mut g26 '(if $refute != "" then 1
+   elif $tier != "" then ($tier|tn)' '(if $tier != "" then ($tier|tn)
+   elif $refute != "" then 1'
+rt_mut g28 'nocat=0; [ -f "$AI_DIR/model-catalog.json" ] || nocat=1' 'nocat=0'
+rt_mut g29 'reduce range(0; ($active | length) + 1) as $_' 'reduce range(0; 1) as $_'
 rt_mut g19 'def agypool($slug): if ($slug | test("^(claude|gpt)")) then "claude-gpt" else "gemini" end;' 'def agypool($slug): "claude-gpt";'
 
+s_three() { rt_j '.kinds["product-design"].tiers = {T1:[["alpha-one-1.0"],["beta-one-1.0"],["gamma-one-1.0"]]}' routing/strengths.json; }
+s_obs() { printf '{"schemaVersion":1,"entries":[%s]}' "$1" > "$RT/ai/routing/observations.json"; }
+s_g21() { s_three; s_obs '{"kind":"product-design","better":"alpha-one-1.0","worse":"gamma-one-1.0","by":"t","date":"2026-01-01"}'; }
+s_g22() { s_obs '{"kind":"motion-design","better":"alpha-one-1.0","worse":"vid-one-1.0","by":"t","date":"2026-01-01"}'; }
+s_g23() { s_g2; rt_j '.models |= map(select(.name != "Alpha One 1.0")) | .unreachable = [{name:"Alpha One 1.0",reason:"acli: plan lacks it"}]' model-catalog.json; }
+s_g25() { s_app; rt_j '.apiKeys = {ALPHA_KEY:true}' model-health.json; }
+s_g29() { s_three; s_obs '{"kind":"product-design","better":"gamma-one-1.0","worse":"beta-one-1.0","by":"t","date":"2026-01-01"},{"kind":"product-design","better":"beta-one-1.0","worse":"alpha-one-1.0","by":"t","date":"2026-01-01"}'; }
 s_g2()  { rt_j '.clis.acli.status = "logged-out" | .clis.acli.login = "acli login"' model-health.json; }
 s_g2b() { rt_j '(.models[] | select(.name == "Alpha One 1.0") | .reach) += [{cli:"dcli",model:"a1",effortStyle:"none",efforts:[],command:"dcli --model a1"}]' model-catalog.json; s_g2; }
 s_g2c() { s_g2; rt_j '.denials = [{cli:"acli",model:"a1",reason:"plan"}]' model-health.json; }
@@ -4582,9 +4599,9 @@ rt_golden G2  "the winner's only CLI is logged out: stop with the login fix, no 
 rt_golden G2b "logged out on one CLI but healthy on another: route through the healthy one" "0|Alpha One 1.0|" g2b s_g2b product-design
 rt_golden G2c "a logged-out CLI whose plan can't serve the model (cached refusal): skip, don't stop" "0|Beta One 1.0|" g3 s_g2c product-design
 rt_golden G3  "a cached plan refusal skips to the next model" "0|Beta One 1.0|" g3 s_g3 product-design
-rt_golden G4  "an app-only #1 on a headless box: best callable, no offer" "0|Beta One 1.0|cli" g4 s_app product-design
-rt_golden G5  "an app model a full tier above the pick, with a display: offer it" "|offer" g5 s_g5 product-design --tier T2
-rt_golden G6  "an app model only within the same tier: no offer" "0|Beta One 1.0|cli" g6 s_g6 product-design
+RT_APPS=alphaapp rt_golden G4 "an app model a full tier above the pick on a headless box: no offer" "0|Gamma One 1.0|cli" g4 s_app product-design --tier T2
+RT_APPS=alphaapp rt_golden G5 "an app model a full tier above the pick, with a display: offer it" "|offer" g5 s_g5 product-design --tier T2
+RT_APPS=alphaapp rt_golden G6 "an app model only within the same tier: no offer" "0|Beta One 1.0|cli" g6 s_g6 product-design
 rt_golden G7  "a refuter comes from another family" "0|Beta One 1.0|" g7 noop product-design --refute alpha
 rt_golden G7b "no other-family T1 callable: degraded refuter from another family" "0|Gamma One 1.0|degraded" g7b s_g7b product-design --refute alpha
 rt_golden G8  "an observation promotes the better model across a tier, above the worse one" "0|Gamma One 1.0|" g8 s_g8 product-design
@@ -4598,6 +4615,20 @@ rt_golden G16 "a written lock (quota error with a date) is read fresh: the next 
 rt_golden G17 "a lock until today still holds" "0|Beta One 1.0|" g17 s_g17t product-design
 rt_golden G18 "routing data older than 30 days warns" "stale-data" g18 s_g18 product-design
 rt_golden G19 "agy's Claude pool at 0% doesn't stop its Gemini models" "0|Beta One 1.0|" g19 s_g19 product-design
+rt_golden G21 "an observation already satisfied leaves the order alone (the #1 stays #1)" "0|Alpha One 1.0|" g21 s_g21 product-design
+rt_golden G22 "an observation can't put a text model into a video kind" "0|Vid One 1.0|" g22 s_g22 motion-design --tier T1
+rt_golden G23 "a never-probed logged-out CLI the catalog says can't serve the model: skip, don't stop" "0|Beta One 1.0|" g23 s_g23 product-design
+rt_golden G24 "no APPS listed: no app offer, even a tier higher with a display" "0|Gamma One 1.0|cli" g24 s_g5 product-design --tier T2
+rt_golden G25 "fan-out keeps an API-key reach (only free pools drop)" "0|Alpha One 1.0|api" g25 s_g25 product-design --fanout
+rt_golden G26 "a refuter starts at T1 even with --tier T2" "0|Beta One 1.0|" g26 noop product-design --tier T2 --refute alpha
+rt_golden G29 "chained observations settle into a consistent order (C>B, B>A)" "0|Gamma One 1.0|" g29 s_g29 product-design
+# G28: no catalog on this machine names the fix instead of "no CLI here reaches it".
+g28() { rt_setup; rm -f "$RT/ai/model-catalog.json"
+  AIGI_AI_DIR="$RT/ai" AIGI_NO_PROBE=1 APPS="" HOME="$RT/home" bash "$1" build --json 2>/dev/null | jq -r '(.reasons // []) + (.warnings // []) | join(" ")'; }
+g28r="$(g28 "$MP")"; g28m="$(g28 "$RT/mut-g28")"
+case "$g28r" in *"run /update-model-routing"*) case "$g28m" in *"run /update-model-routing"*) bad "G28 no catalog names /update-model-routing — still passes with its guard removed";;
+  *) ok "G28 no catalog on this machine names /update-model-routing (wants the hint; guard removed → no hint: FAILS the golden)";; esac;;
+  *) bad "G28 no catalog on this machine names /update-model-routing (got: $g28r)";; esac
 # G10 positive half: a demand that one model meets picks it.
 rt_setup; r="$(rt_run "$MP" product-design --demand long-context)"
 case "$r" in "0|Beta One 1.0|"*) ok "G10 a demand filters to the model that meets it";; *) bad "G10 a demand filters to the model that meets it ($r)";; esac
@@ -4676,6 +4707,20 @@ jq -e '[.clis[] | .status] | all(. == "unknown")' "$RT/hh/model-health.json" >/d
   && ok "model-health with AIGI_NO_PROBE=1 probes nothing" || bad "model-health with AIGI_NO_PROBE=1 probes nothing"
 mh "$MH" --deny acli a1 "plan lacks it" && jq -e '.denials | map(select(.cli == "acli" and .model == "a1")) | length == 1' "$RT/hh/model-health.json" >/dev/null 2>&1 \
   && ok "model-health --deny records a plan refusal for model-pick" || bad "model-health --deny records a plan refusal"
+# G27: a CLI that prints "logged out" and exits non-zero is logged out, not unknown.
+printf '#!/bin/sh\necho "{\\"loggedIn\\": false}"\nexit 1\n' > "$RT/bin/claude"; chmod +x "$RT/bin/claude"
+python3 - "$MH" "$RT/mut-g27" <<'PY'
+import sys
+s = open(sys.argv[1]).read()
+old = 'o="$(tmo claude auth status </dev/null 2>/dev/null)"; rc=$?'
+if old not in s: sys.exit("g27 anchor not found")
+open(sys.argv[2], "w").write(s.replace(old, 'o="$(tmo claude auth status </dev/null 2>/dev/null)" || { echo \'{"status":"unknown"}\'; return; }; rc=0', 1))
+PY
+mh "$MH" --refresh --quiet; g27r="$(jq -r .clis.claude.status "$RT/hh/model-health.json" 2>/dev/null)"
+mh bash "$RT/mut-g27" --refresh --quiet; g27m="$(jq -r .clis.claude.status "$RT/hh/model-health.json" 2>/dev/null)"
+[ "$g27r" = logged-out ] && [ "$g27m" != logged-out ] \
+  && ok "G27 a CLI that says logged out and exits 1 is recorded logged out (wants logged-out; guard removed → $g27m: FAILS the golden)" \
+  || bad "G27 logged-out with a non-zero exit (got $g27r, mutant $g27m)"
 OPENAI_API_KEY=sk-not-a-real-value mh "$MH" --refresh --quiet
 ! grep -q 'sk-not-a-real-value' "$RT/hh/model-health.json" && jq -e '.apiKeys.OPENAI_API_KEY == true' "$RT/hh/model-health.json" >/dev/null 2>&1 \
   && ok "model-health records an API key's presence, never its value" || bad "model-health records an API key's presence, never its value"

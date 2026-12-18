@@ -61,8 +61,11 @@ display_present() {
 }
 
 # One probe per CLI, each writing a small JSON object to $out/<cli>.json.
+# A CLI may print "logged out" and exit non-zero, so read the output first and
+# treat only a timeout (124+) as unknown.
 probe_claude() {
-  local o; o="$(tmo claude auth status </dev/null 2>/dev/null)" || { echo '{"status":"unknown"}'; return; }
+  local o rc; o="$(tmo claude auth status </dev/null 2>/dev/null)"; rc=$?
+  [ "$rc" -ge 124 ] && { echo '{"status":"unknown"}'; return; }
   printf '%s' "$o" | jq -c 'if .loggedIn == true then {status:"ok"} elif .loggedIn == false then {status:"logged-out"} else {status:"unknown"} end' 2>/dev/null \
     || echo '{"status":"unknown"}'
 }
@@ -85,8 +88,10 @@ probe_codex() {
 }
 probe_grok() {
   local o tier
-  o="$(tmo grok about </dev/null 2>&1)" || { echo '{"status":"unknown"}'; return; }
+  local rc; o="$(tmo grok about </dev/null 2>&1)"; rc=$?
+  [ "$rc" -ge 124 ] && { echo '{"status":"unknown"}'; return; }
   case "$o" in *"not logged in"*|*"Not logged in"*|*"Please log in"*|*"grok login"*) echo '{"status":"logged-out"}'; return;; esac
+  [ "$rc" -ne 0 ] && { echo '{"status":"unknown"}'; return; }
   tier="$(printf '%s\n' "$o" | sed -n 's/^Subscription Tier[[:space:]]*//p' | head -1)"
   case "$tier" in
     "") echo '{"status":"unknown"}';;
@@ -95,9 +100,11 @@ probe_grok() {
   esac
 }
 probe_agy() {
-  local o
-  o="$(tmo agy usage </dev/null 2>&1)" || { echo '{"status":"unknown"}'; return; }
+  local o rc
+  o="$(tmo agy usage </dev/null 2>&1)"; rc=$?
+  [ "$rc" -ge 124 ] && { echo '{"status":"unknown"}'; return; }
   case "$o" in *"not logged in"*|*"Not logged in"*|*"agy login"*|*"Please sign in"*) echo '{"status":"logged-out"}'; return;; esac
+  [ "$rc" -ne 0 ] && { echo '{"status":"unknown"}'; return; }
   # Lines: "<Pool name>\t<Window> Limit Remaining\t<NN>%\t<ISO reset>". Keep each
   # pool's tightest window: the lowest remaining, with that window's reset.
   printf '%s\n' "$o" | jq -R -s -c '
