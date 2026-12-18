@@ -4522,7 +4522,7 @@ rt_golden() {
   local got mgot
   rt_setup; "$setup"; got="$(rt_run "$MP" "$@")"
   rt_setup; "$setup"; mgot="$(rt_run "$RT/mut-$mut" "$@")"
-  case "$got" in *"$want"*) case "$mgot" in *"$want"*) bad "$id $desc — still passes with its guard removed ($mgot)";; *) ok "$id $desc (guard removed → $mgot)";; esac;;
+  case "$got" in *"$want"*) case "$mgot" in *"$want"*) bad "$id $desc — still passes with its guard removed ($mgot)";; *) ok "$id $desc (wants '$want'; guard removed → '$mgot': FAILS the golden)";; esac;;
     *) bad "$id $desc — expected '$want', got '$got'";; esac
 }
 noop() { :; }
@@ -4613,7 +4613,7 @@ rt_g15() { # <binary> <setup> <probe-off> -> number of stub calls
 }
 g15a="$(rt_g15 "$MP" s_g15 0)"; g15b="$(rt_g15 "$MP" noop 0)"; g15c="$(rt_g15 "$MP" s_g15 1)"; g15m="$(rt_g15 "$RT/mut-g15" s_g15 0)"
 [ "$g15a" = 1 ] && [ "$g15b" = 0 ] && [ "$g15c" = 0 ] && [ "$g15m" = 0 ] \
-  && ok "G15 health older than 24 h is refreshed, a fresh one isn't, AIGI_NO_PROBE skips it (guard removed → no refresh)" \
+  && ok "G15 health older than 24 h is refreshed, a fresh one isn't, AIGI_NO_PROBE skips it (wants 1 stale refresh; guard removed → $g15m refreshes: FAILS the golden)" \
   || bad "G15 health refresh (stale=$g15a fresh=$g15b noprobe=$g15c mutated=$g15m; want 1 0 0 0)"
 # G20: the review page escapes every string.
 rt_setup; rt_j '.kinds["product-design"].why = {"alpha-one-1.0":"<script>x</script>"}' routing/strengths.json
@@ -4622,7 +4622,7 @@ RR="$DIR/lib/render-routing-review.sh"
 sed 's/def e: tostring | @html;/def e: tostring;/' "$RR" > "$RT/mut-g20"
 bash "$RT/mut-g20" - "$RT/ai/routing/strengths.json" "$RT/ai/routing/observations.json" "$RT/review-m.html" >/dev/null 2>&1
 grep -qF '&lt;script&gt;' "$RT/review.html" && ! grep -qF '<script>x' "$RT/review.html" && grep -qF '<script>x' "$RT/review-m.html" \
-  && ok "G20 the review page escapes evidence text (guard removed → raw <script>)" \
+  && ok "G20 the review page escapes evidence text (wants &lt;script&gt;; guard removed → raw <script> in the page: FAILS the golden)" \
   || bad "G20 the review page escapes evidence text"
 
 # The shipped data validates, and the validator catches what it claims to.
@@ -4651,6 +4651,7 @@ cat > "$RT/bin/agy" <<'AGY'
 printf 'Gemini Models\tWeekly Limit Remaining\t0%%\t2099-01-01T00:00:00Z\nClaude and GPT models\tWeekly Limit Remaining\t50%%\t2099-01-02T00:00:00Z\n'
 AGY
 chmod +x "$RT/bin/"*
+# shellcheck disable=SC2031  # PATH is set per call on purpose
 mh() { PATH="$RT/bin:$PATH" AIGI_AI_DIR="$RT/hh" HOME="$RT/home" "$@"; }
 printf 'claude\ncodex\nagy\n' > "$RT/hh/clis"
 mh "$MH" --refresh --quiet
