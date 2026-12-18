@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "note": "Version-exact pairwise judgments of which model is better at a kind of work. Proposed by an agent when the maintainer states one, written only after approval. An entry goes stale (and stops routing) when strengths.json holds a newer version in either model's series. Users who don't want these opinions: ~/.ai/routing/observations.local.json with \"suppress\": [\"Joe\"], or AIGI_IGNORE_OBSERVATIONS=1.",
+  "entries": [
+    {"kind": "product-design", "better": "gpt-6.3-astra",   "worse": "claude-opus-5.5", "by": "Joe", "date": "2026-12-17", "note": "Astra 6.3 outperforms Opus 5.5 at design"},
+    {"kind": "product-design", "better": "claude-opus-5.5", "worse": "gpt-6.2-astra",   "by": "Joe", "date": "2026-12-17", "note": "Opus 5.5 beat the previous Astra at design"},
+    {"kind": "product-design", "better": "claude-opus-5.4", "worse": "gpt-5.2-astra",   "by": "Joe", "date": "2026-12-17", "note": "history; model names as stated, not confirmed by a source"}
+  ]
+}
