@@ -211,8 +211,11 @@ Bare invocation runs **both** modes (D11); `reach` or `strengths` runs one.
   first quota error writes the lock, `model-pick` reads it fresh (G16).
 - **BEH-34 "Cross-vendor review goes to the flagship…"** → D5. **Behaviour change for Joe to see:** the refuter is
   the best other-family T1 *in the refuted kind*, not the other vendor's flagship. Flagship survives as the `review`
-  kind's tie-break. Consequence on this box today: refuting Anthropic product-design work has no other-family T1
-  callable (Astra is app-only here, Gemini 4 ranks 14th+ on Contra), so it falls back to a Gemini model with
+  kind's tie-break. Consequence on this box today: Astra is app-only here, so Gemini is the other-family refuter for
+  Anthropic design work. Gemini 4 is near Opus on three of four design boards (Arena WebDev Carbon #7 1758 vs
+  Opus #2 1818; Arena Frontend Neon #6, Carbon #8; DesignArena HII Neon 48, Carbon 46 vs Opus 50) and far
+  behind only on Contra (Neon #14, Carbon #24 of 32; all fetched 2026-12-18). Whether it lands T1 or T2 in
+  product-design is the median-board call the seed refresh makes; if T2, the refuter runs with
   `degradedRefuter: true` and says so.
 - **BEH-35 "Tier by the median board"** stays, applied per kind.
 
@@ -225,7 +228,8 @@ Bare invocation runs **both** modes (D11); `reach` or `strengths` runs one.
   the reasoning-board order.
 - Observations, only where Joe gave versions: product-design `gpt-6.3-astra > claude-opus-5.5` (active),
   `claude-opus-5.5 > gpt-6.2-astra` (stale), `claude-opus-5.4 > gpt-5.2-astra` (stale; name as Joe said it, unconfirmed).
-- "Nano Banana stronger for people and novel scenes" → a review-page question (Arena Portraits top 5 are all GPT-Image).
+- "Nano Banana stronger for people and novel scenes": no observation (Joe 2026-12-18: the boards decide, they change).
+  graphic-design order comes from the boards on each refresh.
 
 ## 9. Evals (written first; fictional fixtures; each mutation-tested)
 
@@ -274,7 +278,7 @@ Plus validator fixtures (cycle, unversioned id, unknown kind, rank group with un
 - A "healthy" CLI fails auth in the first week, or a status command turns out to spend quota → drop to on-failure detection.
 - Transcripts show delegations without the kind → pick → why line → the rule isn't landing; wire `model-pick` into the delegation path.
 - Most picks fall through to the overall-tier fallback → rankings cover the wrong models; widen the research.
-- Degraded refuters on most kinds here → D5 needs a second look with Joe (it is the expected case on this box today).
+- Degraded refuters on most kinds here → D5 needs a second look with Joe.
 
 ## 12. What changed from v1 (and why)
 
@@ -305,9 +309,8 @@ a draft Change Log entry is shown in chat; `git status` clean on the branch.
 **Handoff (Joe's gates):** approve the seed review page and the Change Log entry → push, PR, CI green.
 **Must not change:** `~/.ai/pools` format, the v1 catalog's existing fields, any pinned headline without its anchor.
 
-## 14. Open for Joe at approval
+## 14. Joe's answers at approval (2026-12-18)
 
-1. Kinds are 10, not 11. Is an 11th missing, or is 10 right?
-2. D5 consequence (§7): refuting Anthropic design work on this box gets a degraded Gemini refuter. Accept, or keep the
-   flagship rule for refutation?
-3. Nano Banana for people / novel scenes: give versions, or leave it as a review-page question?
+1. 10 kinds confirmed.
+2. D5 stands; the "Gemini ranks 14th+" claim was Contra only and is corrected in §7.
+3. Nano Banana: boards decide, no observation.
