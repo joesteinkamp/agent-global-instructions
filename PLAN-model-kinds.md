@@ -83,7 +83,7 @@ This file is temporary and is deleted once the work lands.
   (same family, same product line, higher version). Stale entries never route.
 - Cycles between observations are a validation error, shown on the review page.
 
-## 3. The resolver: `~/.ai/model-pick` (bash + jq, installed like `swarm`)
+## 3. The resolver: `model-pick` (bash + jq, repo root beside `swarm`, installed to `~/.local/bin`)
 
 Agents shouldn't hand-merge four files. One command answers "who do I send this to":
 
@@ -108,6 +108,7 @@ Algorithm, pure lookup, no model calls:
    **kind → pick → why** string, skipped candidates with reasons, `strengthsAge` and a staleness
    warning past 30 days. Exit 0 pick · 3 login needed · 4 nothing feasible (with reasons) · 2 usage.
 
+Added to the CI shellcheck list (`./*.sh swarm model-pick hooks/*.sh …`) and `test.sh`'s file pins.
 `MODEL-ROUTING.md` stays the human explanation; the stable method names `model-pick` as the way to
 apply it and the doc tables as the fallback where the script isn't installed.
 
@@ -117,7 +118,8 @@ apply it and the doc tables as the fallback where the script isn't installed.
 - Zero-quota signals only, all verified on this box 2026-12-17:
   `claude auth status` (`loggedIn`), `codex login status`, `grok about` (`Subscription Tier`),
   `agy usage` (weekly / 5-hour remaining + reset per pool), plus `~/.codex/auth.json` plan claim (existing).
-  Each with `timeout 10`; a hang is `unknown`, never `logged-out`.
+  Run **in parallel**, each with `timeout 10`, joined with `wait`, so the whole check stays under 15 s;
+  a hang is `unknown`, never `logged-out`.
 - Display: `$DISPLAY`/`$WAYLAND_DISPLAY`, or macOS with a GUI session (`launchctl managername` = Aqua);
   SSH-only / headless → `display: false`.
 - API keys: presence of documented env var names only (`OPENAI_API_KEY`, `GEMINI_API_KEY`, …).
@@ -174,7 +176,7 @@ New: proxy kinds say what the proxy measures ("ranks the produced web page, not 
 | `routing/strengths.json`, `routing/observations.json` | NEW, seeded from the 2026-12-17 research + Joe's confirmed observations (§8). |
 | `contracts/model-catalog-v2.schema.json`, `contracts/strengths-v1.schema.json`, `contracts/observations-v1.schema.json` | NEW. Catalog v2 adds `reach[].type` (`cli`/`api`/`app`), `reach[].apiKeyEnv`/`app`, `models[].kinds` evidence fields for demands. |
 | `contracts/check-model-catalog.sh` | v1 + v2; validates the two new files (version-exact names, cycles, stale rules, every ordered model exists in a catalog fixture or is marked unreachable). |
-| `bin/model-pick` (installed to `~/.ai/model-pick`) | NEW, §3. |
+| `model-pick` (repo root, installed to `~/.local/bin` like `swarm`) | NEW, §3. CI shellcheck glob gains it. |
 | `hooks/model-health.sh` + `install-hooks.sh` wiring | NEW, §4. |
 | `skills/update-model-routing/SKILL.md` | §6. |
 | `template.md` (+ regenerated `examples/`) | Routing pointer: consult `model-pick <kind>` before delegating, state kind → pick → why, logged-out stops the run. Keep existing pinned headlines; add new headlines only with test/eval anchors. |
@@ -182,6 +184,24 @@ New: proxy kinds say what the proxy measures ("ranks the produced web page, not 
 | `customize.sh` / `install.sh` / `uninstall.sh` | install `model-pick`, the hook, `~/.ai/apps` question; uninstall removes them. |
 | `evals/behaviours.md`, `test.sh`, `contracts/fixtures/` | §10. |
 | `CHANGELOG.md` | entry proposed to Joe before the PR is called ready. |
+
+**Anchored rules this replaces (AGENTS.md: read `origin:` before removing a rule):**
+- **BEH-29 "Rank by quota before benchmark score"** (origin 2026-10-27: every refutation went to a
+  *locked* free codex pool because it edged a benchmark). D2 replaces the headline with
+  "Rank by kind before pool health", but the origin case still holds: a `locked` line with a future
+  `until` is never routed (G15/G16), and a quota error that names a reset date still writes the lock.
+  New risk D2 opens: a free pool with **no quota signal** (codex has none; agy has `agy usage`) can be
+  drained one task at a time. Guard: free pools never take `--fanout`, every quota error writes the lock
+  at once, and `model-pick` reads the lock fresh each call (G16). BEH-29 is rewritten, not deleted.
+- **BEH-34 "Cross-vendor review goes to the flagship; delegated work goes to the benchmark"**
+  (origin: Argon was Google's flagship but tiered T2 by split boards, so Claude had no T1 reviewer).
+  **Behaviour change, called out for Joe:** D5 retires the flagship rule for refutation. The refuter
+  is the best T1 *in the refuted kind's ranking* from another family, not the other vendor's flagship.
+  Per-kind tiers dissolve the Argon case (a model can be T1 in `review` while T2 overall). The
+  `review` kind's order is seeded from the reasoning boards with each family's flagship as the
+  tie-break, so the old intent survives as evidence rather than as an override. BEH-34 is rewritten to D5.
+  The catalog's `flagship` field stays (schema, validator and its `test.sh` cases at 4260–4352 unchanged).
+- **BEH-35 "Tier by the median board"** stays, applied per kind.
 
 **Catalog v1 compatibility:** Hermes `bin/model-drift` reads v1 and readers must reject other versions.
 During phase 1 the skill writes **both** `model-catalog.json` (v1, derived from v2) and
@@ -194,10 +214,12 @@ During phase 1 the skill writes **both** `model-catalog.json` (v1, derived from 
   Astra, Opus 5.5…; graphic-design GPT-Image-2.5/2.6 Sunburst first, Nano Banana 3 #4–#10 by board;
   motion-design Muse Video 2, Gemini Omni Flash. Architecture `unmeasured`.
 - Observations seeded **only** where Joe gave versions: product-design `GPT-6.3 Astra > Claude Opus 5.5`
-  (active), `Claude Opus 5.5 > GPT-6.2 Astra` (stale: 6.3 shipped), `Claude Opus 5.4 > GPT-5.2 Astra` (stale, history).
-- Joe's unversioned priors become **questions on the review page**, never entries:
-  "Astra is good at architecture" (which Astra vs which Opus?), "Nano Banana stronger for people and
-  novel scenes" (boards disagree: Arena Portraits top 5 are all GPT-Image).
+  (active), `Claude Opus 5.5 > GPT-6.2 Astra` (stale: 6.3 shipped), `Claude Opus 5.4 > GPT-5.2 Astra`
+  (stale, history; the name "GPT-5.2 Astra" is as Joe said it, not confirmed by any source).
+- `architecture` is `unmeasured`, so the installer orders it (D7). Joe is the installer and said
+  Astra 6.3 plans architecture: seeded `source: installer`, GPT-6.3 Astra first, then the reasoning-board order.
+- The unversioned prior "Nano Banana is stronger for people and novel scenes" becomes a **question on the
+  review page**, not an entry (boards disagree: Arena Portraits top 5 are all GPT-Image).
 
 ## 9. Three lenses
 
@@ -233,6 +255,7 @@ Routing goldens in `test.sh` against fixture data (fictional model names), each 
 | G13 | strengths >30 days old | pick + staleness warning | no warning |
 | G14 | health file >24 h | refreshed before picking | stale health used |
 | G15 | locked pool with past `until` | routable | skipped |
+| G16 | free pool, no quota signal, rank 1; a quota error with a reset date lands mid-session | first call routes there; after the error the lock is written and the next `model-pick` skips it | keeps routing to it / never routes there |
 Behaviour evals in `evals/behaviours.md` (anchors): kind → pick → why line; logged-out stops; observations
 proposed not written; no app offer within a tier. Validator fixtures: cycle, unversioned name, stale miss.
 
@@ -251,15 +274,19 @@ proposed not written; no app offer within a tier. Validator fixtures: cycle, unv
 
 ## 12. Done (phase 1)
 
-Done when: shellcheck, `./test.sh`, `./evals/run.sh`, `./verify-skills.sh` all pass; goldens G1–G15 pass
-and each fails when its guard is removed; `model-pick product-design` on this box returns a callable
-pick with a why line and no crash on a headless machine; the health hook runs in <15 s and is silent
-when healthy; `/update-model-routing strengths` produced a review page Joe approved; the Change Log
-entry is approved; the PR is open with CI green. Must not change: `~/.ai/pools` format, catalog v1
+**Build done (what a `/goal` checks; nothing in it waits on Joe):** shellcheck, `./test.sh`,
+`./evals/run.sh`, `./verify-skills.sh` all pass; goldens G1–G16 pass and each fails when its guard is
+removed; `model-pick product-design` on this box prints a callable pick with a why line and exits 0;
+the health hook finishes in <15 s and prints nothing when healthy; the strengths review page is written
+to `~/.ai-context/`; a draft Change Log entry is shown in chat; `git status` clean on the branch.
+
+**Handoff (Joe's gates, outside the goal):** Joe approves the review page (seed data) and the Change Log
+entry → push, open the PR, CI green. Must not change: `~/.ai/pools` format, catalog v1
 readers (dual-write), any existing pinned headline without its anchor moving with it.
 
 ## 13. Open for Joe at approval
 
 1. `~/.ai/apps`: the installer asks which apps you're signed into on this machine (ChatGPT, Gemini, Claude), since app access can't be detected. OK?
-2. Your unversioned priors (architecture: Astra; Nano Banana for people): give versions, or leave them as review-page questions?
+2. Nano Banana for people / novel scenes: give versions (Nano Banana 3 vs GPT-Image 2.6?), or leave it as a review-page question?
+4. D5 retires the flagship rule for refutation (§7, BEH-34). Confirm that's what you meant.
 3. Other users of the public repo inherit your observations by default, or start empty? (Recommend: inherit, labelled `by: Joe`, installer can clear.)
