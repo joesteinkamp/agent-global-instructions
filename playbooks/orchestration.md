@@ -46,8 +46,9 @@ trips any of these:
   in-tool team converged suspiciously fast on something nobody stress-tested.
 - **Refutation that has to count.** A same-model refuter is a real check on the
   *agent* and a weak check on the *model*. When a claim has to survive being
-  wrong, the refuter comes from a different vendor: that vendor's flagship,
-  per `~/.ai/model-routing.md`.
+  wrong, the refuter comes from a different vendor: the best other-family T1
+  in the refuted kind (`model-pick <kind> --refute <author family>`), per
+  `~/.ai/model-routing.md`.
 
 **On a plan, ask for a rival — not a review.** Refutation is the right shape for
 a conclusion that already exists; a plan has none to attack yet, and a reviewer
@@ -130,7 +131,7 @@ shared meaning is the point of keeping roles in files at all.
   - `Sandbox mode is enabled but not available on this system … possibly due to AppArmor configuration` — the old Cursor `agent` CLI's sandbox hit the same Ubuntu user-namespace restriction as codex's `bwrap`. **Grok Build's `--sandbox strict` and `--sandbox workspace` both ran on that same host** (probe, 2026-12-13: reads and writes outside the profile were refused). If a build fails this way again, drop it for the session. **Don't fix it on the host:** a sandbox binary under the user's home is writable by the user, so an AppArmor exemption for it is an exemption for anything running as that user. The installer never touches AppArmor.
   - **`grok` inherits Claude Code's MCP servers.** It loads `~/.claude.json` (and `~/.cursor/mcp.json`), so a delegate can see whatever Claude can, trading and banking servers included; `grok mcp list` shows only grok's own and hides this, while `grok inspect` shows it. `--sandbox strict`/`minimal` hides them (it can't read those files), and `GROK_CLAUDE_MCPS_ENABLED=0 GROK_CURSOR_MCPS_ENABLED=0` turns the import off for one run. Set both env vars on every delegate that doesn't need an MCP.
 
-  **Read `~/.ai/pools` before you pick the wave.** A CLI whose line says `locked` with an `until` date that hasn't passed sits the wave out without being probed. Among the rest, rank same-tier candidates by plan first (paid or API, then unknown, then free) and benchmark second, per `~/.ai/model-routing.md`. On a machine where codex is free and agy is unknown, agy is the default other-vendor delegate.
+  **Read `~/.ai/pools` before you pick the wave.** A CLI whose line says `locked` with an `until` date that hasn't passed sits the wave out without being probed. Among the rest, the kind's order decides (`model-pick <kind> --fanout`, which keeps free pools out of a wave), per `~/.ai/model-routing.md`. On a machine where codex is free and agy is unknown, agy is the default other-vendor delegate.
   **Smoke-test before a wave, not after it — and make the probe use the tools the wave needs.** A probe costs seconds; a failed wave costs the whole `timeout`. "Reply ok" proves nothing: on 2026-10-11 agy passed that probe, then died on its first repo read. Run each vendor once, in the exact launch form the wave will use (same flags, same working dir), on a task that **reads one file from the target repo and writes `$CTX/agents/<name>.smoke`**. The vendor passes only if that file exists and holds the line; grep the log for `bwrap:|trusted directory|auto-denied|Named models unavailable|permission required` either way. A missing file or a match means that vendor sits this wave out.
   **Never tell a delegate to both write a file and print its answer.** Give one absolute output path, `$CTX/agents/<name>.md`. A conflicting pair made agy try to `mkdir` the output dir, which was denied. Agy also resolves relative paths against the repo, not its working dir.
 - **Budget the pools.** Each vendor bills its own quota, and a free-tier pool can lock out for weeks: on 2026-10-11, one rival draft (240k tokens) and part of a review (84k), both at `xhigh`, exhausted Codex until Nov 4, and it was locked again until Nov 17 when probed on 2026-10-27. A free pool goes to the review that decides "done" and nothing else. Rival drafts and extra lenses run at **medium** effort; only the review that decides "done" gets **high**. Point a delegate at the files it needs, not the whole repo, and plan the deciding review before spending a pool on drafts.
@@ -140,8 +141,8 @@ shared meaning is the point of keeping roles in files at all.
 
 ## Routing
 
-- **Route by strength — advisory.** When picking which model and CLI get a subtask, consult `~/.ai/model-routing.md`. It answers three questions in order: which tier the task needs (T1 judgment, T2 building to a brief, T3 mechanical with checked output), which model at that tier, and the exact command line for the CLI that reaches it. Only models this machine has probed as reachable are listed. It's reference, not law: availability, cost, and your own observed results on this task outrank it, and the user's explicit choice always wins. If the file is absent, choose freely and skip the mention.
-- **Say when it's stale.** The generated block's `Last updated` line dates it; if that's older than ~2 months, or says `never`, still use the stable rules but note the staleness and offer `/update-model-routing` to regenerate this machine's data.
+- **Route by strength — advisory.** When picking which model and CLI get a subtask, run `model-pick <kind>` (or read `~/.ai/model-routing.md` where it can't run). It answers four questions in order: what kind of work it is, which tier the task needs, which model is best at that kind and tier, and whether this machine can reach it right now. Repeat its one-line kind → pick → why in your report. Exit 3 means a CLI is logged out: stop and give the user the login command rather than falling back.
+- **Say when it's stale.** `model-pick` and the session-start health check warn when the shared routing data is over 30 days old; note it and offer `/update-model-routing`.
 
 ## Running longer than a turn
 

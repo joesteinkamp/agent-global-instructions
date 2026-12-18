@@ -818,6 +818,35 @@ write_global() {
     command -v swarm >/dev/null 2>&1 \
       || echo "  (note: ~/.local/bin is not on PATH — add it so 'swarm' is invocable)"
   fi
+  # Model routing by kind: the model-pick resolver and the shared routing data
+  # it reads (routing/strengths.json + observations.json → ~/.ai/routing/).
+  # Not behind a toggle: inert until an agent runs it. The user's own
+  # *.local.json overrides in ~/.ai/routing/ are never touched. Same marker
+  # protection as swarm: a foreign `model-pick` is never replaced.
+  if [ -f "$DIR/model-pick" ]; then
+    [ -n "$planning" ] || mkdir -p "$HOME/.local/bin" "$HOME/.ai/routing"
+    if [ -e "$HOME/.local/bin/model-pick" ] && ! grep -q 'agent-global-instructions' "$HOME/.local/bin/model-pick" 2>/dev/null; then
+      echo "  note: ~/.local/bin/model-pick is not ours (no agent-global-instructions marker) — left alone"
+    elif pv_write shim "$DIR/model-pick" "$HOME/.local/bin/model-pick" model-pick; then
+      case "$PV_ACTION" in
+        current) echo "  ok ~/.local/bin/model-pick (up to date)";;
+        created|updated|replaced-custom)
+          chmod 0755 "$HOME/.local/bin/model-pick" 2>/dev/null || true
+          echo "  wrote ~/.local/bin/model-pick (model routing by kind)";;
+      esac
+    fi
+    local rf
+    for rf in strengths.json observations.json; do
+      [ -f "$DIR/routing/$rf" ] || continue
+      if pv_write routing "$DIR/routing/$rf" "$HOME/.ai/routing/$rf" "routing/$rf"; then
+        case "$PV_ACTION" in
+          current) echo "  ok ~/.ai/routing/$rf (up to date)";;
+          created|updated|replaced-custom) chmod 644 "$HOME/.ai/routing/$rf" 2>/dev/null || true
+            echo "  wrote ~/.ai/routing/$rf";;
+        esac
+      fi
+    done
+  fi
   # Record which AI CLIs exist right now, so sessions read one file instead of
   # re-probing every time (the cross-tool delegation roster). Regenerable
   # metadata — refreshed on every install/--global, left in place on uninstall.

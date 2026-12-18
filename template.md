@@ -257,7 +257,10 @@ file.
   the tier its task needs, and when you're below T1 yourself, bring a T1 model in
   for planning and for deciding "done" (an advisor, a T1 subagent, or a T1
   delegate). Consider this my explicit request to choose a model per spawn,
-  wherever a tool waits for one. The tiers and the per-host ladder are in
+  wherever a tool waits for one. Choose by **kind of work**, not one tier per
+  model: run `model-pick <kind>` and repeat its one line (*kind → pick → why*);
+  if it says a CLI is logged out, stop and give me the login command instead of
+  falling back. The kinds, tiers and per-host ladder are in
   `~/.ai/model-routing.md`.
 - **One system, two transports — escalate by stakes.** An in-tool team is the
   default. Add cross-vendor delegates when breadth or stakes make one model's
