@@ -151,9 +151,9 @@ def stale($e): newer_exists($e.better) or newer_exists($e.worse);
   def catalog_model($id): ($C.models // []) | map(select(.id == $id or .name == $M[$id].name)) | first;
   # Classify each reach of one candidate.
   def reaches($id):
-    (catalog_model($id)) as $cm
-    | ($M[$id]) as $m
-    | [ (if $cm == null then {type: "none", ok: false, why: "no CLI here reaches it"} else empty end),
+    ($M[$id]) as $m
+    | (catalog_model($id)) as $cm
+    | [ (if $cm == null then {type: "none", ok: false, why: ((($C.unreachable // []) | map(select(.name == $m.name)) | first | .reason) // null | if . then "unreachable here: \(.)" else "no CLI here reaches it" end)} else empty end),
         (($cm.reach // [])[] | . as $r | ($H.clis[$r.cli] // {status: "unknown"}) as $h
           | if ($h.status == "missing") then {type: "cli", cli: $r.cli, ok: false, why: "\($r.cli) not installed"}
             elif denied($r.cli; $r.model; $id) then {type: "cli", cli: $r.cli, ok: false, why: "\($r.cli) plan lacks it (cached refusal)"}
