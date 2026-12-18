@@ -156,11 +156,11 @@ def stale($e): newer_exists($e.better) or newer_exists($e.worse);
     | [ (if $cm == null then {type: "none", ok: false, why: "no CLI here reaches it"} else empty end),
         (($cm.reach // [])[] | . as $r | ($H.clis[$r.cli] // {status: "unknown"}) as $h
           | if ($h.status == "missing") then {type: "cli", cli: $r.cli, ok: false, why: "\($r.cli) not installed"}
+            elif denied($r.cli; $r.model; $id) then {type: "cli", cli: $r.cli, ok: false, why: "\($r.cli) plan lacks it (cached refusal)"}
             elif ($h.status == "logged-out") then {type: "cli", cli: $r.cli, ok: false, loggedOut: true, fix: ($h.login // "\($r.cli) login"), why: "\($r.cli) logged out"}
             elif locked($r.cli) then {type: "cli", cli: $r.cli, ok: false, why: "\($r.cli) pool locked until \(pool($r.cli).until)"}
             elif ($r.cli == "agy" and (($h.pools // {})[agypool($r.model)].remaining // 100) <= 0) then
               {type: "cli", cli: $r.cli, ok: false, why: "agy \(agypool($r.model)) quota at 0% until \(($h.pools // {})[agypool($r.model)].resetsAt // "reset")"}
-            elif denied($r.cli; $r.model; $id) then {type: "cli", cli: $r.cli, ok: false, why: "\($r.cli) plan lacks it (cached refusal)"}
             elif ($fanout and pool($r.cli).plan == "free") then {type: "cli", cli: $r.cli, ok: false, why: "\($r.cli) is a free pool, kept out of fan-out"}
             else {type: "cli", cli: $r.cli, ok: true, model: $r.model, effortStyle: $r.effortStyle, efforts: ($r.efforts // []), command: $r.command} end),
         # A CLI that normally reaches this model but is logged out, with no catalog row (never probed).

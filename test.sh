@@ -4090,11 +4090,12 @@ HOME="$SCC" bash "$DIR/install-skills.sh" --no-design claude > "$SCC/out" 2>&1
 # nothing machine-specific.
 CK="$DIR/contracts/check-model-catalog.sh"; CF="$DIR/contracts/fixtures"
 ct_extra="$(cd "$DIR/contracts" 2>/dev/null && find . -mindepth 1 ! -type d \
-  ! -path './fixtures/*' ! -name model-catalog-v1.schema.json ! -name check-model-catalog.sh ! -name README.md | sort)"
+  ! -path './fixtures/*' ! -name model-catalog-v1.schema.json ! -name check-model-catalog.sh ! -name README.md \
+  ! -name strengths-v1.schema.json ! -name observations-v1.schema.json ! -name check-routing.sh | sort)"
 ct_dirs="$(cd "$DIR/contracts" 2>/dev/null && find . -mindepth 1 -type d ! -path './fixtures' ! -path './fixtures/*' | sort)"
 { [ -f "$DIR/contracts/model-catalog-v1.schema.json" ] && [ -x "$CK" ] && [ -d "$CF" ] && [ -z "$ct_extra" ] && [ -z "$ct_dirs" ]; } \
-  && ok "contracts/ holds only the schema, the validator, a README and fixtures" \
-  || bad "contracts/ holds only the schema, the validator, a README and fixtures (unexpected: $ct_extra $ct_dirs)"
+  && ok "contracts/ holds only the schemas, the validators, a README and fixtures" \
+  || bad "contracts/ holds only the schemas, the validators, a README and fixtures (unexpected: $ct_extra $ct_dirs)"
 jq -e '.type == "object" and (.required | index("schemaVersion")) and .properties.schemaVersion.const == 1' \
   "$DIR/contracts/model-catalog-v1.schema.json" >/dev/null 2>&1 \
   && ok "contracts: the schema is valid JSON and pins schemaVersion 1" \
@@ -4457,6 +4458,227 @@ UMR="$(tr '\n' ' ' < "$DIR/skills/update-model-routing/SKILL.md" | tr -s ' ')"
   && printf '%s' "$UMR" | grep -qF 'including on first publication'; } \
   && ok "update-model-routing stages the catalog, validates it, publishes on approval and deletes it on rejection" \
   || bad "update-model-routing stages the catalog, validates it, publishes on approval and deletes it on rejection"
+
+
+# ---- model routing by kind: model-pick goldens, each mutation-tested -------------
+# Fictional fixture (Alpha/Beta/Gamma/Vid labs, CLIs acli/bcli/ccli/dcli/agy). Each
+# golden runs against the real model-pick, then against a copy with that golden's
+# guard removed, and the copy must fail it: a golden that still passes with its
+# guard gone tests nothing. Covers PLAN-model-kinds.md §9 G1–G20.
+echo "== model routing by kind (model-pick goldens) =="
+MP="$DIR/model-pick"
+RT="$(mktemp -d "${TMPDIR:-/tmp}/aigi_route.XXXXXX")"
+rt_today="$(date +%Y-%m-%d)"; rt_now="$(date +%s)"
+rt_setup() { # fresh fixture in $RT/ai
+  rm -rf "$RT/ai"; mkdir -p "$RT/ai/routing"
+  jq -n --arg d "$rt_today" '{schemaVersion:1, generatedAt:$d,
+    models:{
+      "alpha-one-1.0":{name:"Alpha One 1.0",family:"Alpha",series:"alpha-one",version:"1.0",outputs:["text"],tier:"T1",demands:["reasoning-high"],cliHints:["acli"],apiKeyEnv:"ALPHA_KEY",apps:["alphaapp"],priceIn:4,priceOut:20},
+      "beta-one-1.0":{name:"Beta One 1.0",family:"Beta",series:"beta-one",version:"1.0",outputs:["text"],tier:"T1",demands:["long-context"],cliHints:["bcli"],apiKeyEnv:null,apps:[],priceIn:3,priceOut:15},
+      "beta-two-1.0":{name:"Beta Two 1.0",family:"Beta",series:"beta-two",version:"1.0",outputs:["text"],tier:"T2",demands:[],cliHints:["bcli"],apiKeyEnv:null,apps:[],priceIn:1,priceOut:5},
+      "gamma-one-1.0":{name:"Gamma One 1.0",family:"Gamma",series:"gamma-one",version:"1.0",outputs:["text"],tier:"T2",demands:[],cliHints:["ccli"],apiKeyEnv:null,apps:[],priceIn:2,priceOut:10},
+      "vid-one-1.0":{name:"Vid One 1.0",family:"Vid",series:"vid-one",version:"1.0",outputs:["video"],tier:"T2",demands:[],cliHints:["dcli"],apiKeyEnv:null,apps:[],priceIn:null,priceOut:null}},
+    kinds:{
+      "product-design":{evidence:"proxy",proxyNote:"fixture",requiredOutput:"text",boards:[],tiers:{T1:[["alpha-one-1.0"],["beta-one-1.0"]],T2:[["gamma-one-1.0"]]},why:{}},
+      "build":{evidence:"measured",requiredOutput:"text",boards:[],tiers:{T1:[["alpha-one-1.0"]],T2:[["gamma-one-1.0"],["beta-two-1.0"]]},why:{}},
+      "motion-design":{evidence:"measured",requiredOutput:"video",boards:[],tiers:{T2:[["vid-one-1.0"]]},why:{}},
+      "mechanical":{evidence:"measured",requiredOutput:"text",boards:[],tiers:{T3:[["beta-two-1.0","gamma-one-1.0"]]},why:{}}},
+    boards:{}}' > "$RT/ai/routing/strengths.json"
+  echo '{"schemaVersion":1,"entries":[]}' > "$RT/ai/routing/observations.json"
+  jq -n '{schemaVersion:1, models:[
+    {name:"Alpha One 1.0",reach:[{cli:"acli",model:"a1",effortStyle:"none",efforts:[],command:"acli --model a1"}]},
+    {name:"Beta One 1.0",reach:[{cli:"bcli",model:"b1",effortStyle:"none",efforts:[],command:"bcli --model b1"}]},
+    {name:"Beta Two 1.0",reach:[{cli:"bcli",model:"b2",effortStyle:"none",efforts:[],command:"bcli --model b2"}]},
+    {name:"Gamma One 1.0",reach:[{cli:"ccli",model:"g1",effortStyle:"none",efforts:[],command:"ccli --model g1"}]},
+    {name:"Vid One 1.0",reach:[{cli:"dcli",model:"v1",effortStyle:"none",efforts:[],command:"dcli --model v1"}]}]}' > "$RT/ai/model-catalog.json"
+  jq -n --argjson e "$rt_now" '{schemaVersion:1,checkedAtEpoch:$e,display:false,apiKeys:{},denials:[],
+    clis:{acli:{status:"ok"},bcli:{status:"ok"},ccli:{status:"ok"},dcli:{status:"ok"},agy:{status:"ok"}}}' > "$RT/ai/model-health.json"
+  printf 'acli|free|ok||\nbcli|unknown|ok||\nccli|paid|ok||\n' > "$RT/ai/pools"
+}
+rt_j() { jq "$1" "$RT/ai/$2" > "$RT/tmp.json" && mv "$RT/tmp.json" "$RT/ai/$2"; }
+# rt_run <model-pick binary> <args…>: prints "<exit>|<pick name or verdict>|<flags>"
+rt_run() {
+  local bin="$1"; shift
+  local out code
+  out="$(AIGI_AI_DIR="$RT/ai" AIGI_NO_PROBE="${RT_PROBE_OFF:-1}" AIGI_MODEL_HEALTH="${RT_HEALTH:-/nonexistent}" APPS="" HOME="$RT/home" \
+         bash "$bin" "$@" --json 2>/dev/null)"; code=$?
+  printf '%s|%s|%s\n' "$code" \
+    "$(printf '%s' "$out" | jq -r '.pick.name // .verdict // "none"' 2>/dev/null)" \
+    "$(printf '%s' "$out" | jq -r '[ (if .offer then "offer" else empty end), (if .degradedRefuter then "degraded" else empty end), (.warnings // [] | map(select(test("days old"))) | if length>0 then "stale-data" else empty end), (.pick.via // empty) ] | join(",")' 2>/dev/null)"
+}
+# rt_mut <name> <python-literal old> <python-literal new>: a copy of model-pick with one guard removed.
+rt_mut() {
+  python3 - "$MP" "$RT/mut-$1" "$2" "$3" <<'PY'
+import sys
+src, dst, old, new = sys.argv[1:5]
+s = open(src).read()
+if old not in s: sys.exit("mutation anchor not found: " + old[:60])
+open(dst, "w").write(s.replace(old, new, 1))
+PY
+}
+# rt_golden <id> <description> <expected-substring> <mutation-file> <setup-fn> <args…>
+rt_golden() {
+  local id="$1" desc="$2" want="$3" mut="$4" setup="$5"; shift 5
+  local got mgot
+  rt_setup; "$setup"; got="$(rt_run "$MP" "$@")"
+  rt_setup; "$setup"; mgot="$(rt_run "$RT/mut-$mut" "$@")"
+  case "$got" in *"$want"*) case "$mgot" in *"$want"*) bad "$id $desc — still passes with its guard removed ($mgot)";; *) ok "$id $desc (guard removed → $mgot)";; esac;;
+    *) bad "$id $desc — expected '$want', got '$got'";; esac
+}
+noop() { :; }
+
+rt_setup
+[ -x "$MP" ] && bash -n "$MP" && ok "model-pick exists, is executable, and parses" || bad "model-pick exists, is executable, and parses"
+
+# Mutations: each removes one guard.
+rt_mut g1  '([ $walk[] as $t | $all[] | select(.tier == $t) ]) as $walked' '([ $walk[] as $t | $all[] | select(.tier == $t) ] | sort_by(((.reach | map(select(.ok)) | first | .cli) as $c | (pool($c).plan == "free")))) as $walked'
+rt_mut g2  'ok: false, loggedOut: true, fix: ($h.login // "\($r.cli) login"), why: "\($r.cli) logged out"}' 'ok: false, why: "\($r.cli) logged out"}'
+rt_mut g2b 'elif ($win.reach | any(.ok) | not) then' 'elif ($win.reach | any(.loggedOut == true)) then'
+rt_mut g3  'elif denied($r.cli; $r.model; $id) then' 'elif false then'
+rt_mut g4  '| ($appc | map(select(.tier < $win.tier and $display)) | first) as $offer' '| ($appc | map(select(.tier < $win.tier or true)) | first) as $offer'
+rt_mut g5  '| ($appc | map(select(.tier < $win.tier and $display)) | first) as $offer' '| ($appc | map(select(.tier < $win.tier - 5 and $display)) | first) as $offer'
+rt_mut g6  '| ($appc | map(select(.tier < $win.tier and $display)) | first) as $offer' '| ($appc | map(select(.tier <= $win.tier and $display)) | first) as $offer'
+rt_mut g7  '($cands | map(select($refute == "" or (($M[.id].family // "") | ascii_downcase) != ($refute | ascii_downcase)))) as $pool0' '($cands) as $pool0'
+rt_mut g7b '| ([ $t0 ] + [ range($t0 - 1; 0; -1) ] + [ range($t0 + 1; 4) ]) as $walk' '| ([ $t0 ] + [ range($t0 - 1; 0; -1) ]) as $walk'
+rt_mut g8  'tier: ([($b.tier // 9), $w.tier] | min)' 'tier: ($b.tier // $w.tier)'
+rt_mut g9  'def stale($e): newer_exists($e.better) or newer_exists($e.worse);' 'def stale($e): false;'
+rt_mut g10 '| ($ordered | map(select(. as $c | all($demands[]; . as $d | ($M[$c.id].demands // []) | index($d))))) as $cands' '| ($ordered) as $cands'
+rt_mut g11 'elif ($fanout and pool($r.cli).plan == "free") then' 'elif false then'
+rt_mut g12 '"build":2,' '"build":1,'
+rt_mut g13 '| select((.value.outputs // ["text"]) | index($K.requiredOutput // "text"))' ''
+rt_mut g14 '| sort_by(price($M[.])) [] | {id: ., tier: ($t|tn), group: $g} ] as $rated0' '| .[] | {id: ., tier: ($t|tn), group: $g} ] as $rated0'
+rt_mut g15 '[ "$age" -ge 86400 ] &&' '[ "$age" -ge 99999999999 ] &&'
+rt_mut g16 'elif locked($r.cli) then' 'elif false then'
+rt_mut g17 '($p.until == "" or $p.until >= $today)' '($p.until == "" or $p.until > $today)'
+rt_mut g18 '> 30*86400' '> 3000*86400'
+rt_mut g19 'def agypool($slug): if ($slug | test("^(claude|gpt)")) then "claude-gpt" else "gemini" end;' 'def agypool($slug): "claude-gpt";'
+
+s_g2()  { rt_j '.clis.acli.status = "logged-out" | .clis.acli.login = "acli login"' model-health.json; }
+s_g2b() { rt_j '(.models[] | select(.name == "Alpha One 1.0") | .reach) += [{cli:"dcli",model:"a1",effortStyle:"none",efforts:[],command:"dcli --model a1"}]' model-catalog.json; s_g2; }
+s_g2c() { s_g2; rt_j '.denials = [{cli:"acli",model:"a1",reason:"plan"}]' model-health.json; }
+s_g3()  { rt_j '.denials = [{cli:"acli",model:"a1",reason:"plan lacks it"}]' model-health.json; }
+s_app() { rt_j '.models |= map(select(.name != "Alpha One 1.0"))' model-catalog.json; }
+s_g5()  { s_app; rt_j '.display = true' model-health.json; }
+s_g6()  { s_app; rt_j '.display = true' model-health.json; rt_j '.kinds["product-design"].tiers = {T1:[["alpha-one-1.0"],["beta-one-1.0"]]}' routing/strengths.json; }
+s_g7b() { rt_j '.models |= map(select(.name != "Beta One 1.0"))' model-catalog.json; }
+s_g8()  { rt_j '.kinds["product-design"].tiers = {T1:[["alpha-one-1.0"],["beta-one-1.0"]],T2:[["gamma-one-1.0"]]}' routing/strengths.json
+          echo '{"schemaVersion":1,"entries":[{"kind":"product-design","better":"gamma-one-1.0","worse":"alpha-one-1.0","by":"t","date":"2026-01-01"}]}' > "$RT/ai/routing/observations.json"; }
+s_g9()  { echo '{"schemaVersion":1,"entries":[{"kind":"product-design","better":"beta-one-1.0","worse":"alpha-one-1.0","by":"t","date":"2026-01-01"}]}' > "$RT/ai/routing/observations.json"
+          rt_j '.models["alpha-one-1.1"] = (.models["alpha-one-1.0"] + {name:"Alpha One 1.1",version:"1.1"})' routing/strengths.json; }
+s_g13() { rt_j '.models["text-top-1.0"] = {name:"Text Top 1.0",family:"Alpha",series:"text-top",version:"1.0",outputs:["text"],tier:"T1",demands:[],cliHints:["acli"],apps:[],priceIn:0,priceOut:0}
+               | .kinds["motion-design"].tiers = {T2:[["vid-one-1.0"]]}' routing/strengths.json
+          rt_j '.models += [{name:"Text Top 1.0",reach:[{cli:"acli",model:"tt",effortStyle:"none",efforts:[],command:"acli --model tt"}]}]' model-catalog.json; }
+s_g14() { rt_j '.models["gamma-one-1.0"].priceIn = 0.5 | .models["gamma-one-1.0"].priceOut = 1' routing/strengths.json; }
+s_g15() { rt_j '.checkedAtEpoch = 0' model-health.json; }
+s_lock() { printf 'acli|free|locked|2099-01-01|quota, resets 2099-01-01\nbcli|unknown|ok||\n' > "$RT/ai/pools"; }
+s_g17t() { printf 'acli|free|locked|%s|q\n' "$rt_today" > "$RT/ai/pools"; }
+s_g18() { rt_j '.generatedAt = (now - 40*86400 | strftime("%Y-%m-%d"))' routing/strengths.json; }
+s_g19() { rt_j '.models |= map(if .name == "Alpha One 1.0" then .reach = [{cli:"agy",model:"claude-a1",effortStyle:"none",efforts:[],command:"agy --model claude-a1 -p"}]
+                                elif .name == "Beta One 1.0" then .reach = [{cli:"agy",model:"gem-b1",effortStyle:"none",efforts:[],command:"agy --model gem-b1 -p"}] else . end)' model-catalog.json
+          rt_j '.clis.agy.pools = {"claude-gpt":{remaining:0,resetsAt:"x"},gemini:{remaining:80,resetsAt:"y"}}' model-health.json; }
+
+rt_golden G1  "rank before pool health: the #1 model on a free pool beats #2 on an unknown pool" "0|Alpha One 1.0|" g1 noop product-design
+rt_golden G2  "the winner's only CLI is logged out: stop with the login fix, no fallback" "3|login-needed|" g2 s_g2 product-design
+rt_golden G2b "logged out on one CLI but healthy on another: route through the healthy one" "0|Alpha One 1.0|" g2b s_g2b product-design
+rt_golden G2c "a logged-out CLI whose plan can't serve the model (cached refusal): skip, don't stop" "0|Beta One 1.0|" g3 s_g2c product-design
+rt_golden G3  "a cached plan refusal skips to the next model" "0|Beta One 1.0|" g3 s_g3 product-design
+rt_golden G4  "an app-only #1 on a headless box: best callable, no offer" "0|Beta One 1.0|cli" g4 s_app product-design
+rt_golden G5  "an app model a full tier above the pick, with a display: offer it" "|offer" g5 s_g5 product-design --tier T2
+rt_golden G6  "an app model only within the same tier: no offer" "0|Beta One 1.0|cli" g6 s_g6 product-design
+rt_golden G7  "a refuter comes from another family" "0|Beta One 1.0|" g7 noop product-design --refute alpha
+rt_golden G7b "no other-family T1 callable: degraded refuter from another family" "0|Gamma One 1.0|degraded" g7b s_g7b product-design --refute alpha
+rt_golden G8  "an observation promotes the better model across a tier, above the worse one" "0|Gamma One 1.0|" g8 s_g8 product-design
+rt_golden G9  "an observation goes stale when strengths hold a newer version of either model" "0|Alpha One 1.0|" g9 s_g9 product-design
+rt_golden G10 "a demand no candidate meets: exit 4, no silent pick" "4|none|" g10 noop product-design --demand fabrication-low
+rt_golden G11 "fan-out keeps free pools out" "0|Beta One 1.0|" g11 noop product-design --fanout
+rt_golden G12 "build defaults to the kind's best T2, not its T1" "0|Gamma One 1.0|" g12 noop build
+rt_golden G13 "a text-only model never falls into a video kind" "0|Vid One 1.0|" g13 s_g13 motion-design --tier T1
+rt_golden G14 "a tie inside a rank group is broken by price" "0|Gamma One 1.0|" g14 s_g14 mechanical
+rt_golden G16 "a written lock (quota error with a date) is read fresh: the next pick skips that pool" "0|Beta One 1.0|" g16 s_lock product-design
+rt_golden G17 "a lock until today still holds" "0|Beta One 1.0|" g17 s_g17t product-design
+rt_golden G18 "routing data older than 30 days warns" "stale-data" g18 s_g18 product-design
+rt_golden G19 "agy's Claude pool at 0% doesn't stop its Gemini models" "0|Beta One 1.0|" g19 s_g19 product-design
+# G10 positive half: a demand that one model meets picks it.
+rt_setup; r="$(rt_run "$MP" product-design --demand long-context)"
+case "$r" in "0|Beta One 1.0|"*) ok "G10 a demand filters to the model that meets it";; *) bad "G10 a demand filters to the model that meets it ($r)";; esac
+# G17 past half: an expired lock routes again.
+rt_setup; printf 'acli|free|locked|2000-01-01|q\n' > "$RT/ai/pools"; r="$(rt_run "$MP" product-design)"
+case "$r" in "0|Alpha One 1.0|"*) ok "G17 an expired lock routes again";; *) bad "G17 an expired lock routes again ($r)";; esac
+# G15: the health cache is refreshed when older than 24 h, left alone when fresh, never probed with AIGI_NO_PROBE=1.
+printf '#!/bin/sh\necho ran >> "%s/health-calls"\n' "$RT" > "$RT/health-stub"; chmod +x "$RT/health-stub"
+rt_g15() { # <binary> <setup> <probe-off> -> number of stub calls
+  rm -f "$RT/health-calls"; rt_setup; "$2"
+  RT_PROBE_OFF="$3" RT_HEALTH="$RT/health-stub" rt_run "$1" product-design >/dev/null
+  [ -f "$RT/health-calls" ] && wc -l < "$RT/health-calls" | tr -d ' ' || echo 0
+}
+g15a="$(rt_g15 "$MP" s_g15 0)"; g15b="$(rt_g15 "$MP" noop 0)"; g15c="$(rt_g15 "$MP" s_g15 1)"; g15m="$(rt_g15 "$RT/mut-g15" s_g15 0)"
+[ "$g15a" = 1 ] && [ "$g15b" = 0 ] && [ "$g15c" = 0 ] && [ "$g15m" = 0 ] \
+  && ok "G15 health older than 24 h is refreshed, a fresh one isn't, AIGI_NO_PROBE skips it (guard removed → no refresh)" \
+  || bad "G15 health refresh (stale=$g15a fresh=$g15b noprobe=$g15c mutated=$g15m; want 1 0 0 0)"
+# G20: the review page escapes every string.
+rt_setup; rt_j '.kinds["product-design"].why = {"alpha-one-1.0":"<script>x</script>"}' routing/strengths.json
+RR="$DIR/lib/render-routing-review.sh"
+"$RR" - "$RT/ai/routing/strengths.json" "$RT/ai/routing/observations.json" "$RT/review.html" >/dev/null 2>&1
+sed 's/def e: tostring | @html;/def e: tostring;/' "$RR" > "$RT/mut-g20"
+bash "$RT/mut-g20" - "$RT/ai/routing/strengths.json" "$RT/ai/routing/observations.json" "$RT/review-m.html" >/dev/null 2>&1
+grep -qF '&lt;script&gt;' "$RT/review.html" && ! grep -qF '<script>x' "$RT/review.html" && grep -qF '<script>x' "$RT/review-m.html" \
+  && ok "G20 the review page escapes evidence text (guard removed → raw <script>)" \
+  || bad "G20 the review page escapes evidence text"
+
+# The shipped data validates, and the validator catches what it claims to.
+CR="$DIR/contracts/check-routing.sh"
+"$CR" "$DIR/routing/strengths.json" "$DIR/routing/observations.json" >/dev/null 2>&1 \
+  && ok "check-routing: the shipped strengths and observations validate" || bad "check-routing: the shipped strengths and observations validate"
+cr_bad() { # <desc> <jq on strengths> <jq on observations> <expected error substring>
+  jq "$2" "$DIR/routing/strengths.json" > "$RT/s.json"; jq "$3" "$DIR/routing/observations.json" > "$RT/o.json"
+  local o; o="$("$CR" "$RT/s.json" "$RT/o.json" 2>&1)"
+  if [ $? -eq 1 ] && printf '%s' "$o" | grep -qF "$4"; then ok "check-routing rejects $1"; else bad "check-routing rejects $1 (got: $o)"; fi
+}
+cr_bad "an observation cycle" . '.entries += [{"kind":"product-design","better":"claude-opus-5.5","worse":"gpt-6.3-astra","by":"t","date":"2026-01-01"}]' "form a cycle"
+cr_bad "an unknown ranked id" '.kinds.build.tiers.T1 += [["no-such-9.9"]]' . "unknown model id no-such-9.9"
+cr_bad "a model ranked twice in one kind" '.kinds.build.tiers.T3 += [["claude-opus-5.5"]]' . "ranked twice"
+cr_bad "a text model in an image kind" '.kinds["graphic-design"].tiers.T3 = [["claude-opus-5.5"]]' . "cannot produce image"
+cr_bad "an unversioned observation id" . '.entries += [{"kind":"build","better":"opus","worse":"claude-opus-5.5","by":"t","date":"2026-01-01"}]' "versioned model ids"
+cr_bad "a missing kind" 'del(.kinds.writing)' . "missing writing"
+
+# model-health.sh: stub CLIs on PATH, so nothing real is probed.
+MH="$DIR/hooks/model-health.sh"
+mkdir -p "$RT/bin" "$RT/hh"
+printf '#!/bin/sh\necho "{\\"loggedIn\\": %s}"\n' "${RT_CLAUDE:-true}" > "$RT/bin/claude"
+printf '#!/bin/sh\necho "Not logged in"\n' > "$RT/bin/codex"
+cat > "$RT/bin/agy" <<'AGY'
+#!/bin/sh
+printf 'Gemini Models\tWeekly Limit Remaining\t0%%\t2099-01-01T00:00:00Z\nClaude and GPT models\tWeekly Limit Remaining\t50%%\t2099-01-02T00:00:00Z\n'
+AGY
+chmod +x "$RT/bin/"*
+mh() { PATH="$RT/bin:$PATH" AIGI_AI_DIR="$RT/hh" HOME="$RT/home" "$@"; }
+printf 'claude\ncodex\nagy\n' > "$RT/hh/clis"
+mh "$MH" --refresh --quiet
+jq -e '.clis.claude.status == "ok" and .clis.codex.status == "logged-out" and .clis.agy.pools.gemini.remaining == 0 and .clis.agy.pools["claude-gpt"].remaining == 50 and (.display|type) == "boolean"' "$RT/hh/model-health.json" >/dev/null 2>&1 \
+  && ok "model-health records login, plan and per-pool agy quota from zero-quota signals" \
+  || bad "model-health records login, plan and per-pool agy quota ($(cat "$RT/hh/model-health.json" 2>/dev/null))"
+! grep -q 'agy|' "$RT/hh/pools" 2>/dev/null && ok "model-health never turns agy's per-pool quota into a whole-CLI lock in ~/.ai/pools" \
+  || bad "model-health never turns agy's per-pool quota into a whole-CLI lock"
+hk="$(echo '{}' | mh env HOOK_PLATFORM=claude "$MH")"
+printf '%s' "$hk" | jq -e '.hookSpecificOutput.additionalContext | test("codex is logged out: run `codex login`")' >/dev/null 2>&1 \
+  && ok "model-health hook names a logged-out CLI and its login command" || bad "model-health hook names a logged-out CLI ($hk)"
+printf '#!/bin/sh\necho "Logged in using ChatGPT"\n' > "$RT/bin/codex"
+mh "$MH" --refresh --quiet; hk="$(echo '{}' | mh env HOOK_PLATFORM=claude "$MH")"
+[ -z "$hk" ] && ok "model-health hook is silent when every CLI is healthy" || bad "model-health hook is silent when healthy ($hk)"
+printf '#!/bin/sh\nsleep 30\n' > "$RT/bin/claude"
+t0="$(date +%s)"; mh env AIGI_PROBE_TIMEOUT=2 "$MH" --refresh --quiet; t1="$(date +%s)"
+[ $((t1 - t0)) -lt 15 ] && jq -e '.clis.claude.status == "unknown"' "$RT/hh/model-health.json" >/dev/null 2>&1 \
+  && ok "model-health bounds a hanging CLI and records it unknown, not logged out ($((t1 - t0))s)" \
+  || bad "model-health bounds a hanging CLI ($((t1 - t0))s, $(jq -c .clis.claude "$RT/hh/model-health.json" 2>/dev/null))"
+mh env AIGI_NO_PROBE=1 "$MH" --refresh --quiet
+jq -e '[.clis[] | .status] | all(. == "unknown")' "$RT/hh/model-health.json" >/dev/null 2>&1 \
+  && ok "model-health with AIGI_NO_PROBE=1 probes nothing" || bad "model-health with AIGI_NO_PROBE=1 probes nothing"
+mh "$MH" --deny acli a1 "plan lacks it" && jq -e '.denials | map(select(.cli == "acli" and .model == "a1")) | length == 1' "$RT/hh/model-health.json" >/dev/null 2>&1 \
+  && ok "model-health --deny records a plan refusal for model-pick" || bad "model-health --deny records a plan refusal"
+OPENAI_API_KEY=sk-not-a-real-value mh "$MH" --refresh --quiet
+! grep -q 'sk-not-a-real-value' "$RT/hh/model-health.json" && jq -e '.apiKeys.OPENAI_API_KEY == true' "$RT/hh/model-health.json" >/dev/null 2>&1 \
+  && ok "model-health records an API key's presence, never its value" || bad "model-health records an API key's presence, never its value"
+rm -rf "$RT"
 
 rm -rf "$LT"
 

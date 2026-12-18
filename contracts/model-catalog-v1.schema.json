@@ -33,6 +33,7 @@
       "required": ["name", "family", "tier", "pinned", "pinReason", "routable", "priceIn", "priceOut", "reach", "evidence"],
       "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]*[0-9][a-z0-9.-]*$", "maxLength": 200, "description": "Optional. The model's canonical id in routing/strengths.json, so model-pick joins reach to strengths without relying on the display name. Absent means join by name." },
         "family": { "type": "string", "minLength": 1, "maxLength": 80 },
         "tier": { "$ref": "#/$defs/tier" },
         "pinned": { "type": "boolean", "description": "True when the user pinned this model's tier." },
