@@ -1,292 +1,313 @@
 # Plan: route by kind of work, not one tier per model
 
-**Status:** DRAFT v1, 2026-12-18, Claude. Grilled with Joe (3 rounds, decisions in §0).
-Rival draft and refutation pending (§13). Nothing is built until Joe approves this file.
+**Status:** DRAFT v2, 2026-12-18, Claude. Grilled with Joe (3 rounds, §0). v1 was attacked by a
+rival draft (Gemini 4 Neon) and a refuter (Gemini 4 Neon xhigh); both reports are in
+`~/.ai-context/agent-global-instructions-model-kinds/agents/`. §12 lists what changed and why.
+Nothing is built until Joe approves this file.
 **Branch:** `ai/claude-model-kinds` in `../agent-global-instructions-kinds`.
-**Inspired by:** Hermes `~/.hermes/plans/model-kinds.md` (work kinds + demands + floor + cost,
-`bin/model-resolve`, `free-lane/models.yaml`). This plan brings the *portable* half of that into
-the harness so it works on every machine; Hermes keeps its gates, privacy lanes and floors.
+**Inspired by:** Hermes `~/.hermes/plans/model-kinds.md` (work kinds + demands + floor + cost). This
+brings the portable half into the harness; Hermes keeps its gates, privacy lanes and floors.
 This file is temporary and is deleted once the work lands.
 
 ## 0. Joe's decisions (2026-12-17/18)
 
 | # | Decision |
 |---|---|
-| D1 | Each model gets a **tier per kind**, and each kind has an **explicit order inside a tier**. A model keeps an overall tier as the fallback for kinds it has no rating in. |
-| D2 | **Rank before pool health.** Within a tier, the kind's order decides. Pool health only skips a locked / quota-exhausted pool and keeps free pools out of bulk fan-out. Reverses today's "Rank by quota before benchmark score". |
-| D3 | **11 kinds.** Code: `architecture`, `frontend` (both planning), `build` (all execution), `review`. Design: `product-design` (product + UI), `graphic-design` (illustration, images, graphics), `motion-design` (video, animation). General: `research`, `writing`, `mechanical`. |
-| D4 | **Demands** filter candidates on top of a kind: `long-context`, `reasoning: high`, `fabrication: low` (from Hermes). Long context is a demand, not a kind. |
-| D5 | **Refuters** use the ranking of the kind being refuted, always T1, from a different family than the author; if none, best other-family model and say so. Plans always get a T1 refuter. |
-| D6 | **Include every model**, each with a reach type: `cli` (an agent runs it headless), `api` (runs if a key is present), `app` (a person runs it). |
-| D7 | **Evidence order:** Joe's observation > median board rank > price. Kinds with only proxy boards are labelled `proxy`; kinds with none are `unmeasured` and the installer orders them. |
-| D8 | **Observations are public, in this repo, version-exact** (`product-design: GPT-6.3 Astra > Claude Opus 5.5`). An entry never carries over to a successor; a new version of either model marks it stale for re-judging. Old entries stay as history, never routed on. The agent proposes entries when Joe states one; Joe approves. |
-| D9 | `frontend` **follows the boards** (Astra 6.3 above Opus 5.5 today) until a bake-off says otherwise. |
-| D10 | **Live, per-machine reach.** A SessionStart health check reads zero-quota status signals, cached **24 h**; any auth/quota error from a delegate forces a fresh check. **Logged out → stop and give the login command, no fallback.** Plan lacks the model / quota out → fall back down the order silently, one line saying so. App models on a headless box are unavailable; with a display, offer the prompt only when the app model is a **full tier** above the best callable one. Hosts that block hooks: the agent runs the check itself. |
-| D11 | `/update-model-routing` pulls third-party boards, builds an **HTML review page** (proposed order per kind, evidence per move, every board-vs-observation contradiction), writes nothing until Joe approves. |
-| D12 | **Staleness warning** at >30 days; no scheduled refresh. |
-| D13 | Agents state **kind → pick → why** in one line when delegating. Advisory; the user's explicit choice wins. |
-| D14 | **Phases:** 1 harness (one PR, Change Log approved first) · 2 Hermes references the new catalog · 3 later: blind bake-off, CHINI-bench run (API spend). |
+| D1 | Each model gets a **tier per kind**, and each kind an **explicit order inside a tier**. A model keeps an overall tier as the fallback for kinds it isn't rated in. |
+| D2 | **Rank before pool health.** Within a tier the kind's order decides; pool health only skips a locked / quota-exhausted pool and keeps free pools out of bulk fan-out. |
+| D3 | **10 kinds** (v1 said 11; the list always had 10). Code: `architecture`, `frontend` (both planning), `build` (all execution), `review`. Design: `product-design` (product + UI), `graphic-design` (illustration, images, graphics), `motion-design` (video, animation). General: `research`, `writing`, `mechanical`. |
+| D4 | **Demands** filter candidates: `long-context`, `reasoning-high`, `fabrication-low`. |
+| D5 | **Refuters** use the ranking of the kind refuted, T1, different family than the author; if none, the best other-family model, and say so. |
+| D6 | **Every model included**, each with reach types `cli` / `api` / `app`. |
+| D7 | **Evidence order:** Joe's observation > median board rank > price. Proxy-only kinds labelled `proxy`; board-less kinds `unmeasured`, ordered by the installer. |
+| D8 | **Observations public, in this repo, version-exact.** Never carried to a successor; a new version of either model marks the entry stale for re-judging. Agent proposes, Joe approves. |
+| D9 | `frontend` follows the boards until a bake-off. |
+| D10 | **Live per-machine reach**, zero-quota health check cached 24 h; auth/quota error forces a refresh. Logged out → stop with the login command. Plan lacks model / quota out → silent fallback, one line. App models: unavailable headless; with a display, offered only when a full tier above the best callable. |
+| D11 | Refresh builds an **HTML review page**; nothing written until Joe approves. |
+| D12 | Staleness warning past 30 days; no scheduled refresh. |
+| D13 | Agents state **kind → pick → why** when delegating. Advisory; the user's choice wins. |
+| D14 | Phase 1 this repo (one PR) · 2 Hermes reads the new data · 3 later: blind bake-off, architecture benchmark run. |
 
 ## 1. Why the current design can't express this
 
-- `MODEL-ROUTING.md` gives a model **one tier** ("A tier belongs to the model, not the CLI… one
-  model, one tier, by the median board"). Opus can't be T1 for design and T2 for architecture.
-- "Vendor by task" has 7 text/code categories and no design, image or video kind at all.
-- Reach is "which CLI answers a `Reply with: ok` probe". Models reachable only by API key or app
-  (GPT-6.3 Astra on Joe's other machine, GPT-Image, Nano Banana 3, Gemini Omni, Muse Video) don't exist to it.
-- The pool-health rule (`paid > unknown > free > locked`, benchmark only a tie-break) means Astra
-  on a free pool loses to anything on an unknown pool even when it's clearly better at the kind.
-- Reach is regenerated only when someone runs the skill; a logout mid-week is found by a failed run.
+- `MODEL-ROUTING.md`: "A tier belongs to the model… one model, one tier, by the median board." Opus can't be
+  T1 for design and T2 for architecture.
+- "Vendor by task" has 7 text/code categories; no design, image or video kind.
+- Reach = "which CLI answers `Reply with: ok`". API-key and app models (Astra 6.3 on Joe's other machine,
+  GPT-Image, Nano Banana 3, Gemini Omni, Muse Video) don't exist to it.
+- BEH-29's pool-first rule makes a better model on a free pool lose to anything on an unknown pool.
+- A mid-week logout is discovered by a failed run.
 
-## 2. Two layers of data
+## 2. Data: what lives where
 
-| Layer | What | Same on every machine? | Lives in | Written by |
-|---|---|---|---|---|
-| **Strengths** | per kind: models in order, tier, evidence, proxy/unmeasured label | yes | **repo**, `routing/strengths.json` (committed, public) | `/update-model-routing strengths` → review page → Joe approves → PR |
-| **Observations** | Joe's version-exact judgments | yes | **repo**, `routing/observations.json` | agent proposes, Joe approves → PR |
-| **Reach** | which model each CLI / key / app can call here, effort flags, price, overall tier, flagship | no | `~/.ai/model-catalog.json` (v2) | `/update-model-routing reach` (per machine, cheap) |
-| **Health** | logged in? quota left? display present? | no, and it changes daily | `~/.ai/model-health.json` (24 h TTL) | `hooks/model-health.sh` |
-| **Pools** | plan + lockouts | no | `~/.ai/pools` (unchanged format) | installer, quota walls (unchanged) |
+| Data | Same on every machine? | Lives in | Written by |
+|---|---|---|---|
+| **Models** (canonical id, name, family, series, version, outputs, overall tier, flagship, demands met, api key env var, apps, price) | yes | repo `routing/strengths.json` → installed to `~/.ai/routing/` | `/update-model-routing strengths`, Joe approves, PR |
+| **Kind rankings** (per kind: evidence status, boards, ordered tiers) | yes | same file | same |
+| **Observations** | yes | repo `routing/observations.json` → `~/.ai/routing/` | agent proposes, Joe approves, PR |
+| **Local overrides** (other users clearing Joe's observations, their own order for unmeasured kinds) | no | `~/.ai/routing/observations.local.json`, `~/.ai/routing/unmeasured.local.json` | the user; never in a checkout |
+| **CLI reach** (which slug each CLI calls, effort style, probe result) | no | `~/.ai/model-catalog.json` **v1, unchanged schema** + `~/.ai/model-routing.md` | `/update-model-routing reach` |
+| **Health** (login, plan, per-pool quota + reset, api key presence, display, runtime plan denials) | no, changes daily | `~/.ai/model-health.json` (24 h TTL) | `hooks/model-health.sh` |
+| **Pools** (plan + durable lockouts) | no | `~/.ai/pools` (unchanged) | installer, quota walls (unchanged) |
+| **Apps signed in here** | no | `APPS=` in `my-context.env` (e.g. `chatgpt,gemini`) | the user, via the customizer's existing env pattern |
 
-- Strengths are researched **once** and shared through git, instead of every machine re-searching
-  the web and drifting. A fresh install gets them with the repo. Reach stays per machine.
-- `routing/` is a new top-level dir: two JSON data files + their schemas in `contracts/`.
-  JSON because the validator and resolver are bash + jq (no YAML parser on a stock machine).
-- Model identity across layers: a canonical **model name with version** (`GPT-6.3 Astra`,
-  `Claude Opus 5.5`), the same string the catalog already uses in `models[].name`.
+- **No catalog v2.** Shared model metadata moves to `strengths.json`; the v1 catalog keeps doing only CLI reach,
+  so its markdown parity check, `test.sh` pins and Hermes's `model-drift` keep working. v1's reach slugs are joined
+  to strengths by canonical id via a new optional `models[].id` field (v1 readers ignore unknown fields).
+- **Canonical ids** (`claude-opus-5.5`, `gpt-6.3-astra`) with `series` + `version`, so joins never depend on
+  display names and staleness is a deterministic `(series, newer version)` check **against strengths.json, not the
+  local catalog** (a machine that can't reach Astra 6.3 must still mark `Opus 5.5 > Astra 6.2` stale).
+- **CLI aliases** (`claude --model opus`) roll forward silently. The reach refresh records the version an alias
+  resolves to (from the CLI's own report where it has one; otherwise flagged `alias-unresolved`), and the
+  resolver treats a mismatch with strengths as "unrated" until the next strengths refresh.
+- JSON because the toolchain is bash 3.2 + jq.
 
 ### `routing/strengths.json` (contract `contracts/strengths-v1.schema.json`)
 ```json
 { "schemaVersion": 1, "generatedAt": "2026-12-18",
-  "kinds": {
-    "product-design": {
-      "evidence": "proxy",
+  "models": { "gpt-6.3-astra": { "name": "GPT-6.3 Astra", "family": "OpenAI", "series": "gpt-astra",
+      "version": "6.3", "outputs": ["text"], "tier": "T1", "flagship": true,
+      "demands": ["reasoning-high"], "apiKeyEnv": "OPENAI_API_KEY", "apps": ["chatgpt"], "priceIn": 0, "priceOut": 0 } },
+  "kinds": { "product-design": { "evidence": "proxy", "requiredOutput": "text",
+      "proxyNote": "boards rank the produced web page, not UX reasoning",
       "boards": ["contra-frontier-design", "arena-webdev", "designarena-website"],
-      "order": [
-        {"model": "GPT-6.3 Astra",   "tier": "T1", "why": "Contra 1885 #1; Arena WebDev 1949 #1; DesignArena HII 62 #1", "source": "boards"},
-        {"model": "Claude Fable 5.2","tier": "T1", "why": "...", "source": "boards"},
-        {"model": "Claude Opus 5.5", "tier": "T1", "why": "...; FigmaEval #1 (snapshot)", "source": "boards"}
-      ] } },
-  "boards": { "contra-frontier-design": {"name": "...", "url": "...", "measures": "...", "retrieved": "2026-12-17"} } }
+      "tiers": { "T1": [["gpt-6.3-astra"], ["claude-fable-5.2"], ["claude-opus-5.5"]], "T2": [["claude-sonnet-5.5"]], "T3": [] },
+      "why": { "gpt-6.3-astra": "Contra 1885 #1; Arena WebDev 1949 #1 (2026-12-17)" } } },
+  "boards": { "contra-frontier-design": { "name": "…", "url": "…", "measures": "…", "retrieved": "2026-12-17" } } }
 ```
-`evidence` is `measured | proxy | unmeasured`. `source` is `boards | observation | installer`.
+- Each tier is an ordered list of **rank groups**: models in one group are a genuine tie ("no clear winner"),
+  broken by price (D7), then pool health.
+- `requiredOutput` (`text`/`image`/`video`) stops a text-only model falling back into `graphic-design` or
+  `motion-design` on its overall tier (rival's modality rule).
+- Demand thresholds live in `MODEL-ROUTING.md`: `long-context` = AA-LCR / MRCR top band or ≥500k context;
+  `reasoning-high` = T1 on the reasoning boards (AA index, HLE); `fabrication-low` = top quartile on an
+  independent non-hallucination board.
 
 ### `routing/observations.json`
 ```json
 { "schemaVersion": 1, "entries": [
-  {"kind": "product-design", "better": "GPT-6.3 Astra", "worse": "Claude Opus 5.5", "by": "Joe", "date": "2026-12-17", "note": "", "status": "active"},
-  {"kind": "product-design", "better": "Claude Opus 5.5", "worse": "GPT-6.2 Astra", "by": "Joe", "date": "2026-12-17", "status": "stale", "staleBecause": "GPT-6.3 Astra shipped"} ] }
+  { "kind": "product-design", "better": "gpt-6.3-astra", "worse": "claude-opus-5.5", "by": "Joe", "date": "2026-12-17", "note": "" } ] }
 ```
-- Pairwise, not a full order: that's what people actually observe, and it composes with board order
-  (an active observation moves `better` above `worse` in that kind; nothing else moves).
-- `status: stale` is set by the refresh skill when either model has a newer version in the catalog
-  (same family, same product line, higher version). Stale entries never route.
-- Cycles between observations are a validation error, shown on the review page.
+- Stale is **computed**, not stored: an entry is stale when strengths.json holds a newer version in either
+  model's series, or either id is gone. Stale entries never route and show on the review page.
+- Applying active entries: a stable topological sort of the kind's order (board order breaks ties); `better`
+  is placed directly above `worse`, and its effective tier becomes `min(tier(better), tier(worse))` by rank
+  (it is promoted, never demoted). Nothing else moves. Cycles are a validation error.
+- `observations.local.json` uses the same format plus `"suppress": ["<by>"]` to ignore another author's
+  entries; `AIGI_IGNORE_OBSERVATIONS=1` ignores all shared ones.
 
-## 3. The resolver: `model-pick` (bash + jq, repo root beside `swarm`, installed to `~/.local/bin`)
+## 3. Choosing at runtime: `model-pick`
 
-Agents shouldn't hand-merge four files. One command answers "who do I send this to":
+Repo root beside `swarm` and `lm`, installed to `~/.local/bin` by `customize.sh --global` (`pv_write`), in the
+CI shellcheck list and `test.sh` pins, allowed in `settings-permissions.snippet.json` (`Bash(model-pick:*)`).
+Read-only except for refreshing the health cache; if `~/.ai/` isn't writable (Codex `workspace-write`) it uses
+the stale cache and says so. Headless agy delegates never run it: the lead resolves before delegating.
 
 ```
-model-pick <kind> [--demand long-context|reasoning-high|fabrication-low]... [--author-family <f>]
-           [--role author|refuter] [--fanout] [--json]
+model-pick <kind> [--tier T1|T2|T3] [--demand <d>]... [--refute <author-family>] [--fanout] [--json]
 ```
-Algorithm, pure lookup, no model calls:
-1. Read `strengths.json`, `observations.json`, the catalog, health (refresh if older than 24 h by
-   running the health script), `~/.ai/pools`.
-2. Start from the kind's order; apply active observations; unrated models fall back to their overall tier, after rated ones of the same tier.
-3. Filter by demands (evidence fields on the catalog model), by `--role refuter` (T1 only,
-   family ≠ `--author-family`), by `--fanout` (no free pools for bulk).
-4. For each candidate in order, resolve reach on this machine:
-   - `cli` reach, CLI healthy → **pick**.
-   - CLI **logged out** → **stop**: exit 3, `{"verdict":"login-needed","cli":"codex","fix":"codex login"}`. No fallback.
-   - plan lacks model / locked / quota out → skip, record the reason, continue.
-   - `api` reach, key env var present (name only, never printed) → pick; absent → skip.
-   - `app` reach → skip as callable; remember the best one. If there's a display and it is a
-     full tier above the eventual pick → add `{"offer":"app","model":"GPT-6.3 Astra","app":"ChatGPT"}`.
-5. Output: pick (cli, model slug, effort style), ordered fallbacks, the one-line
-   **kind → pick → why** string, skipped candidates with reasons, `strengthsAge` and a staleness
-   warning past 30 days. Exit 0 pick · 3 login needed · 4 nothing feasible (with reasons) · 2 usage.
+1. **Load** `~/.ai/routing/*` (+ local overrides), the catalog, `~/.ai/pools`, health (refreshed first if older
+   than 24 h, unless `AIGI_NO_PROBE=1`). Warn when strengths are >30 days old.
+2. **Task tier.** `--tier` is the tier the *task* needs, from the existing "Which tier a task needs" questions
+   in `MODEL-ROUTING.md` (they stay). Default per kind: T1 for architecture, frontend, product-design and any
+   `--refute`; T2 for build, review, research, writing, graphic-design, motion-design; T3 for mechanical. The
+   walk starts at that tier: routine build gets the kind's best **T2**, not its T1. If nothing at that tier is
+   callable it escalates one tier up, never down (a drop below is reported, never silent).
+3. **Candidates** = the kind's rank groups at the walked tier, with active observations applied; then unrated
+   models whose overall tier matches and whose `outputs` include `requiredOutput`, by price.
+4. **Filters:** demands (all must be met; if none qualify, exit 4 naming the unmet demand); `--refute F` keeps
+   family ≠ F at T1, and if empty falls back to the best other-family model at any tier with
+   `degradedRefuter: true` (D5); `--fanout` drops free-plan pools.
+5. **Reach, per candidate in order** (`cli` reaches, then `api`, then `app`):
+   - `cli`, CLI healthy, no runtime plan denial for (cli, model) → **pick**.
+   - plan denial, `locked` (future `until`), quota at 0 for that pool → skip with reason; continue.
+   - `api`, key env var present (presence only, never the value) → pick; absent → skip.
+   - `app` → not callable; remember the best. With a display, offer it when it is a full tier above the final pick.
+   - **Logged-out rule:** exit 3 `{"verdict":"login-needed","cli":"codex","fix":"codex login"}` **only if** the
+     candidate that would have won has no other healthy reach (Opus via a healthy `agy` while `claude` is logged
+     out is not a stop) **and** the logged-out CLI's plan could serve it (`unknown` counts as could). A CLI in
+     `~/.ai/clis` that the reach refresh never probed because it was already logged out is treated the same way.
+6. **Output:** the pick (cli, slug, effort style), fallbacks, skipped candidates with reasons, warnings, and the
+   one line, e.g. `product-design → Claude Opus 5.5 via claude (T1 #3) — #1 GPT-6.3 Astra app-only here, #2 Fable 5.2 needs credits; proxy kind`.
+   Exit 0 pick · 3 login needed · 4 nothing feasible (reasons) · 2 usage.
+7. **Runtime feedback** (the agent calls these after a delegate fails): `model-health.sh --refresh` on an
+   auth error; `--deny <cli> <model> "<reason>"` on a plan refusal (cached until the next reach refresh);
+   a quota error with a reset date still writes the durable `locked` line to `~/.ai/pools` (BEH-29's origin).
 
-Added to the CI shellcheck list (`./*.sh swarm model-pick hooks/*.sh …`) and `test.sh`'s file pins.
-`MODEL-ROUTING.md` stays the human explanation; the stable method names `model-pick` as the way to
-apply it and the doc tables as the fallback where the script isn't installed.
+`MODEL-ROUTING.md` documents the same algorithm for hosts where the script can't run.
 
 ## 4. Health check: `hooks/model-health.sh`
 
-- SessionStart hook (Claude, Codex; Cursor `sessionStart`; agy has none → instruction fallback).
-- Zero-quota signals only, all verified on this box 2026-12-17:
-  `claude auth status` (`loggedIn`), `codex login status`, `grok about` (`Subscription Tier`),
-  `agy usage` (weekly / 5-hour remaining + reset per pool), plus `~/.codex/auth.json` plan claim (existing).
-  Run **in parallel**, each with `timeout 10`, joined with `wait`, so the whole check stays under 15 s;
-  a hang is `unknown`, never `logged-out`.
-- Display: `$DISPLAY`/`$WAYLAND_DISPLAY`, or macOS with a GUI session (`launchctl managername` = Aqua);
-  SSH-only / headless → `display: false`.
-- API keys: presence of documented env var names only (`OPENAI_API_KEY`, `GEMINI_API_KEY`, …).
-  Never prints or stores values (BEH-48).
-- Writes `~/.ai/model-health.json` atomically; skips work if the file is <24 h old unless
-  `--force`. Emits a context line **only when something needs the user** ("codex is logged out:
-  run `codex login`"). Silent otherwise. Never blocks; 15 s total budget.
-- `agy usage` at 0% writes a dated `locked` line to `~/.ai/pools` (Hermes has `bin/agy-quota-lock`
-  doing this; the harness version replaces it in phase 2).
+Dual-mode like `worktree-reap.sh`: SessionStart hook (Claude, Codex, Cursor; `timeout: 20` in the wiring) and a
+CLI installed at `~/.ai/model-health.sh` for agy and hook-restricted hosts.
+- Probes only CLIs in `~/.ai/clis`, **in parallel**, each through the installer's timeout lookup
+  (`timeout` / `gtimeout` / `~/.local/bin/timeout`) at 8 s, `< /dev/null`, joined with `wait`; a hang or error is
+  `unknown`, never `logged-out`. `AIGI_NO_PROBE=1` skips all probes. Signals (verified zero-quota on this box,
+  2026-12-17; macOS unverified until the first run there): `claude auth status`, `codex login status` +
+  `~/.codex/auth.json` plan claim, `grok about`, `agy usage` (per pool: Gemini vs Claude/GPT, 5-hour and weekly,
+  with ISO reset times).
+- **agy per-pool quota stays in `model-health.json`**, with its reset timestamp, never as a whole-CLI line in
+  `~/.ai/pools` (a 5-hour Claude-pool zero must not lock Gemini all day).
+- Display: `AIGI_HEADLESS` override; macOS true when no `SSH_CONNECTION`/`SSH_TTY` and `launchctl managername` is
+  Aqua; Linux `DISPLAY`/`WAYLAND_DISPLAY`; MSYS/Cygwin true unless SSH. Dates via `date -r` / epoch, no GNU-only flags.
+- API keys: presence booleans for the env vars strengths.json names. Values never read into output (BEH-48, PR #100).
+- Emits a context line **only** when something needs the user (a logged-out CLI, strengths >30 days). Never blocks.
 
-## 5. Kinds → boards (the stable method; the skill researches these first)
+## 5. Kinds → boards
 
-| Kind | Evidence | Boards (independent first) |
+| Kind | Evidence | Boards |
 |---|---|---|
-| architecture | **unmeasured** | none maintained (CHINI-bench has no current models; SysDesign-Bench stale) → installer orders; Joe's observations |
+| architecture | unmeasured | none maintained (CHINI-bench has no current models) → installer order |
 | frontend | proxy | Arena Frontend & WebDev, 21st.dev Design-System Reuse, Contra |
 | build | measured | Terminal-Bench, AA coding index, SWE-bench Verified, Vals |
-| review | proxy | no vendor-neutral review board → reasoning boards (AA index, HLE, Vals) + the flagship rule |
+| review | proxy | no review board → reasoning boards (AA index, HLE, Vals); family flagship breaks ties |
 | product-design | proxy | Contra Frontier Design, Arena WebDev, DesignArena website/agentic, FigmaEval (snapshot) |
-| graphic-design | measured | Arena Text-to-Image (+portraits, text rendering), Arena Image Edit, AA Text-to-Image, DesignArena image/SVG/slides |
-| motion-design | measured | Arena Text-to-Video & Image-to-Video, AA Text-to-Video, DesignArena video |
+| graphic-design | measured | Arena Text-to-Image (+portraits, text rendering), Image Edit, AA Text-to-Image, DesignArena image/SVG/slides |
+| motion-design | measured | Arena Text- & Image-to-Video, AA Text-to-Video, DesignArena video |
 | research | measured | AA (HLE, Omniscience, non-hallucination), Vals |
 | writing | proxy | Arena Text (creative writing) |
 | mechanical | measured | AA index against cost per task |
-| demand long-context | measured | AA-LCR, MRCR |
 
-Rules carried over: a board's own final numbers only; median of the boards' tiers, an even split
-takes the lower; every number cited with its retrieval date; "no clear winner" over a manufactured order.
-New: proxy kinds say what the proxy measures ("ranks the produced web page, not UX reasoning").
+Median rank across boards uses only models every counted board ranks; a model missing from a board is ranked on the
+boards that have it, and the row says so. Every number cites its board and retrieval date.
 
-## 6. The skill, split in two
+## 6. `/update-model-routing`
 
-`/update-model-routing` keeps its name (Joe knows it) and gains a mode argument:
-- **`reach`** (default, per machine, the current steps 1–5 + 10–11): list, probe, price, write
-  catalog v2 + the generated markdown block. Gains `api`/`app` reach rows: api from key presence,
-  app from `~/.ai/apps` (one line per app the user has signed in on this machine, e.g. `chatgpt|plus`),
-  asked once by the installer. No research.
-- **`strengths`** (shared, the current steps 6–7 rebuilt per kind): research §5's boards via
-  parallel unnamed subagents by kind group (code / design / general), build the proposed
-  `strengths.json`, mark stale observations, then write the **review page**
-  (`~/.ai-context/model-strengths-<date>/review.html`): per kind, current vs proposed order with
-  moves highlighted, evidence per row, a red block for every board-vs-observation contradiction and
-  every stale observation, and `unmeasured` kinds listed for the installer to order. Joe approves or
-  edits in chat; on approval the skill writes `routing/strengths.json` in a worktree and opens a PR.
-  Nothing is written to the repo or `~/.ai/` before approval.
-- The two modes keep their own staleness: strengths age (30 days → warning) vs reach (refreshed by the
-  health check daily, by `reach` on demand).
+Bare invocation runs **both** modes (D11); `reach` or `strengths` runs one.
+- **reach** (per machine; current steps 1–5, 10–11): list, probe, price; write the v1 catalog (+ `id`) and the
+  generated markdown block. No research.
+- **strengths** (shared): research §5's boards via parallel unnamed subagents (code / design / general), build
+  `strengths.next.json`, validate with `contracts/check-routing.sh`, then **render the review page with a script**,
+  `lib/render-routing-review.sh` (bash + jq `@html`, self-contained, light/dark): per kind current vs proposed
+  order, evidence per row, a red block for every board-vs-observation contradiction and every stale observation,
+  unmeasured kinds for the installer. Written to `~/.ai-context/model-strengths-<date>/review.html`; served on
+  `0.0.0.0` over Tailscale when someone's there, path only when unattended. On Joe's approval: copy into a
+  worktree, open a PR (the approval covers the PR). Nothing is written to the repo or `~/.ai/routing/` first.
 
 ## 7. Files
 
 | File | Change |
 |---|---|
-| `MODEL-ROUTING.md` | Stable method rewritten around kinds: kinds + demands, per-kind tiers and order, evidence order, rank-before-pools (D2), refuter rule (D5), reach types, health behaviour (D10), boards table (§5), `model-pick`. Generated block gains per-kind summary. |
-| `routing/strengths.json`, `routing/observations.json` | NEW, seeded from the 2026-12-17 research + Joe's confirmed observations (§8). |
-| `contracts/model-catalog-v2.schema.json`, `contracts/strengths-v1.schema.json`, `contracts/observations-v1.schema.json` | NEW. Catalog v2 adds `reach[].type` (`cli`/`api`/`app`), `reach[].apiKeyEnv`/`app`, `models[].kinds` evidence fields for demands. |
-| `contracts/check-model-catalog.sh` | v1 + v2; validates the two new files (version-exact names, cycles, stale rules, every ordered model exists in a catalog fixture or is marked unreachable). |
-| `model-pick` (repo root, installed to `~/.local/bin` like `swarm`) | NEW, §3. CI shellcheck glob gains it. |
-| `hooks/model-health.sh` + `install-hooks.sh` wiring | NEW, §4. |
-| `skills/update-model-routing/SKILL.md` | §6. |
-| `template.md` (+ regenerated `examples/`) | Routing pointer: consult `model-pick <kind>` before delegating, state kind → pick → why, logged-out stops the run. Keep existing pinned headlines; add new headlines only with test/eval anchors. |
-| `playbooks/orchestration.md` | "Rank by quota" references → rank-before-pools; delegation step calls `model-pick`. |
-| `customize.sh` / `install.sh` / `uninstall.sh` | install `model-pick`, the hook, `~/.ai/apps` question; uninstall removes them. |
-| `evals/behaviours.md`, `test.sh`, `contracts/fixtures/` | §10. |
+| `MODEL-ROUTING.md` | Stable method rewritten: kinds, demands + thresholds, per-kind tiers and rank groups, task-tier walk, evidence order, rank-before-pools, refuter rule, reach types, health behaviour, boards table, `model-pick`. "Which tier a task needs" and BEH-35 kept. |
+| `routing/strengths.json`, `routing/observations.json` | NEW, seeded (§8). |
+| `contracts/strengths-v1.schema.json`, `contracts/observations-v1.schema.json`, `contracts/check-routing.sh`, fixtures | NEW (fictional fixtures; `test.sh` inventory + tripwire updated). |
+| `contracts/model-catalog-v1.schema.json` | add optional `models[].id`. |
+| `model-pick` | NEW (§3). |
+| `hooks/model-health.sh`, `install-hooks.sh`, `hooks/README.md` | NEW hook + wiring (SessionStart after `load-memory`; `test.sh` `SessionStart[0]` pin unchanged). |
+| `lib/render-routing-review.sh` | NEW. |
+| `skills/update-model-routing/SKILL.md` | §6; the 7 pinned strings kept or moved with their pins. |
+| `template.md` (+ `examples/`) | Under "Pick each agent's model" (BEH-17): run `model-pick <kind>`, state kind → pick → why, logged-out stops. New headlines only with anchors. |
+| `playbooks/orchestration.md` | refuter (49–50), pool ranking (131–137), staleness (143–144). |
+| `customize.sh`, `uninstall.sh`, `settings-permissions.snippet.json` | install `model-pick`, `~/.ai/model-health.sh`, `~/.ai/routing/`; `APPS` env; uninstall removes the scripts, keeps user files. |
+| `evals/behaviours.md` | rewrite BEH-29 and BEH-34 in place (below); add anchors for kind → pick → why, logged-out stop, observations proposed not written, no app offer within a tier. |
+| `test.sh`, `.github/workflows/ci.yml` | goldens (§9), shellcheck glob gains `model-pick`. |
 | `CHANGELOG.md` | entry proposed to Joe before the PR is called ready. |
 
-**Anchored rules this replaces (AGENTS.md: read `origin:` before removing a rule):**
-- **BEH-29 "Rank by quota before benchmark score"** (origin 2026-10-27: every refutation went to a
-  *locked* free codex pool because it edged a benchmark). D2 replaces the headline with
-  "Rank by kind before pool health", but the origin case still holds: a `locked` line with a future
-  `until` is never routed (G15/G16), and a quota error that names a reset date still writes the lock.
-  New risk D2 opens: a free pool with **no quota signal** (codex has none; agy has `agy usage`) can be
-  drained one task at a time. Guard: free pools never take `--fanout`, every quota error writes the lock
-  at once, and `model-pick` reads the lock fresh each call (G16). BEH-29 is rewritten, not deleted.
-- **BEH-34 "Cross-vendor review goes to the flagship; delegated work goes to the benchmark"**
-  (origin: Argon was Google's flagship but tiered T2 by split boards, so Claude had no T1 reviewer).
-  **Behaviour change, called out for Joe:** D5 retires the flagship rule for refutation. The refuter
-  is the best T1 *in the refuted kind's ranking* from another family, not the other vendor's flagship.
-  Per-kind tiers dissolve the Argon case (a model can be T1 in `review` while T2 overall). The
-  `review` kind's order is seeded from the reasoning boards with each family's flagship as the
-  tie-break, so the old intent survives as evidence rather than as an override. BEH-34 is rewritten to D5.
-  The catalog's `flagship` field stays (schema, validator and its `test.sh` cases at 4260–4352 unchanged).
+**Anchored rules this replaces** (read `origin:` first, per AGENTS.md):
+- **BEH-29 "Rank by quota before benchmark score"** → "Rank by kind before pool health". Its origin (every
+  refutation sent to a *locked* codex) still holds: locked lines are never routed, quota errors with a date still
+  write the lock. **Residual risk, accepted in D2:** a free pool with no quota signal (codex) can be drained by
+  single high-ranked tasks; one rival draft drained it in October. Guards: free pools never take `--fanout`, the
+  first quota error writes the lock, `model-pick` reads it fresh (G16).
+- **BEH-34 "Cross-vendor review goes to the flagship…"** → D5. **Behaviour change for Joe to see:** the refuter is
+  the best other-family T1 *in the refuted kind*, not the other vendor's flagship. Flagship survives as the `review`
+  kind's tie-break. Consequence on this box today: refuting Anthropic product-design work has no other-family T1
+  callable (Astra is app-only here, Gemini 4 ranks 14th+ on Contra), so it falls back to a Gemini model with
+  `degradedRefuter: true` and says so.
 - **BEH-35 "Tier by the median board"** stays, applied per kind.
 
-**Catalog v1 compatibility:** Hermes `bin/model-drift` reads v1 and readers must reject other versions.
-During phase 1 the skill writes **both** `model-catalog.json` (v1, derived from v2) and
-`model-catalog.v2.json`. Phase 2 moves Hermes to v2; v1 is dropped one refresh after that.
+## 8. Seed data (Joe sees it on the review page before merge)
 
-## 8. Seed data (needs Joe's eyes on the review page before merge)
+- Strengths from the 2026-12-17 research, sources cited by URL in the file and PR (no `~/.ai-context` attachments).
+  E.g. product-design: Astra 6.3, Fable 5.2, Opus 5.5…; frontend: Astra 6.3, Opus 5.5…; graphic-design:
+  GPT-Image-2.5/2.6 Sunburst first, Nano Banana 3 #4–#10 by board; motion-design: Muse Video 2, Gemini Omni Flash.
+- `architecture` unmeasured → installer order, Joe's: GPT-6.3 Astra first (he said Astra plans architecture), then
+  the reasoning-board order.
+- Observations, only where Joe gave versions: product-design `gpt-6.3-astra > claude-opus-5.5` (active),
+  `claude-opus-5.5 > gpt-6.2-astra` (stale), `claude-opus-5.4 > gpt-5.2-astra` (stale; name as Joe said it, unconfirmed).
+- "Nano Banana stronger for people and novel scenes" → a review-page question (Arena Portraits top 5 are all GPT-Image).
 
-- Strengths seeded from the two research reports of 2026-12-17 (`~/.ai-context` copies attached
-  to the PR): e.g. product-design proxy order GPT-6.3 Astra, Fable 5.2, Opus 5.5…; frontend GPT-6.3
-  Astra, Opus 5.5…; graphic-design GPT-Image-2.5/2.6 Sunburst first, Nano Banana 3 #4–#10 by board;
-  motion-design Muse Video 2, Gemini Omni Flash. Architecture `unmeasured`.
-- Observations seeded **only** where Joe gave versions: product-design `GPT-6.3 Astra > Claude Opus 5.5`
-  (active), `Claude Opus 5.5 > GPT-6.2 Astra` (stale: 6.3 shipped), `Claude Opus 5.4 > GPT-5.2 Astra`
-  (stale, history; the name "GPT-5.2 Astra" is as Joe said it, not confirmed by any source).
-- `architecture` is `unmeasured`, so the installer orders it (D7). Joe is the installer and said
-  Astra 6.3 plans architecture: seeded `source: installer`, GPT-6.3 Astra first, then the reasoning-board order.
-- The unversioned prior "Nano Banana is stronger for people and novel scenes" becomes a **question on the
-  review page**, not an entry (boards disagree: Arena Portraits top 5 are all GPT-Image).
+## 9. Evals (written first; fictional fixtures; each mutation-tested)
 
-## 9. Three lenses
-
-- **UX (Joe):** one sentence per delegation tells him what ran and why; a logout stops loudly with the
-  fix instead of silently degrading; his judgments become first-class, versioned, and get re-asked
-  when a model changes; the refresh is a page he reviews, not a diff.
-- **DX (people maintaining or installing this):** swapping an order = one JSON edit with a validator;
-  a fresh install works on boards alone; `unmeasured` kinds ask the installer instead of guessing.
-  Cost: two more data files, a schema bump, a dual-write transition.
-- **AX (agents):** one command, short fixed vocabulary (11 kinds, 3 demands, 2 roles), machine-checkable
-  exit codes, JSON with reasons; no table parsing, no guessing which tier wins.
-- **Traded away:** a public file of Joe's opinions is a judgment call other users inherit unless they
-  clear it (the installer offers to start with an empty observations file: they're labelled `by`).
-  Determinism over learning: the resolver is a lookup; it doesn't learn from outcomes (bake-offs do, in phase 3).
-
-## 10. Evals (written before the build; part of done)
-
-Routing goldens in `test.sh` against fixture data (fictional model names), each mutation-tested:
 | # | Input | Pass | Fail |
 |---|---|---|---|
-| G1 | kind product-design; Astra rank 1 T1, free pool, healthy; Opus rank 2 T1 unknown pool | Astra | Opus (old pools-first rule) |
-| G2 | top pick's CLI logged out | exit 3 `login-needed` + fix | falls back to #2 |
-| G3 | top pick's plan lacks the model | #2, reason recorded, exit 0 | exit 3 / stops |
-| G4 | top pick `app` only, headless | best callable, no offer | offers app / picks app |
-| G5 | `app` model a full tier above best callable, display present | callable pick + offer | no offer |
-| G6 | same, only same tier above | no offer | offer |
-| G7 | `--role refuter --author-family anthropic` | best T1 non-Anthropic in the kind | any Anthropic model |
-| G8 | active observation `B > A`, boards say A first | B first | A first |
-| G9 | observation whose `better` has a successor | ignored, flagged stale | still applied |
-| G10 | `--demand long-context`, top model lacks it | next qualifying | top model |
-| G11 | `--fanout`, free pool rank 1 | next non-free | free pool |
-| G12 | kind unmeasured, installer order absent | overall-tier fallback + warning | silent pick |
-| G13 | strengths >30 days old | pick + staleness warning | no warning |
-| G14 | health file >24 h | refreshed before picking | stale health used |
-| G15 | locked pool with past `until` | routable | skipped |
-| G16 | free pool, no quota signal, rank 1; a quota error with a reset date lands mid-session | first call routes there; after the error the lock is written and the next `model-pick` skips it | keeps routing to it / never routes there |
-Behaviour evals in `evals/behaviours.md` (anchors): kind → pick → why line; logged-out stops; observations
-proposed not written; no app offer within a tier. Validator fixtures: cycle, unversioned name, stale miss.
+| G1 | product-design T1: A (free pool, healthy) #1, B (unknown pool) #2 | A | B |
+| G2 | #1's only CLI logged out, plan could serve | exit 3 + fix | falls back |
+| G2b | #1 logged out on `claude`, healthy on `agy` | pick via agy | exit 3 |
+| G2c | logged-out CLI whose plan can't serve #1 | skip, continue | exit 3 |
+| G3 | runtime denial (cli, #1) cached | #2 + reason | #1 / exit 3 |
+| G4 | #1 app-only, headless | best callable, no offer | offer / app pick |
+| G5 | app model a full tier above pick, display | pick + offer | no offer |
+| G6 | app model same tier above, display | no offer | offer |
+| G7 | `--refute anthropic`, other-family T1 exists | it | any Anthropic (incl. Opus via agy) |
+| G7b | `--refute anthropic`, no other-family T1 | best other-family + `degradedRefuter` | exit 4 / Anthropic |
+| G8 | observation B > A across tiers: [A T1, C T1, B T2] | B (promoted T1) above A, C unmoved relative to A | B stays T2 / C displaced |
+| G9 | observation whose `worse` has a newer version in strengths (not in local catalog) | stale, ignored | applied |
+| G10 | each demand alone and combined; none qualify | correct filter; exit 4 naming the demand | silent pick |
+| G11 | `--fanout`, free pool #1 | next non-free | free pool |
+| G12 | `build`, no `--tier` | kind's best T2 | its T1 |
+| G13 | `motion-design`, text-only overall-T1 unrated model | video model | text model |
+| G14 | rank group of two, different prices | cheaper | first listed |
+| G15 | health >24 h / `--refresh` / `AIGI_NO_PROBE=1` | refreshed / refreshed / not probed | stale used / probes run |
+| G16 | free pool #1, quota error with date mid-session | first call routes there; lock written; next pick skips | keeps routing / never routes |
+| G17 | lock `until` = today, past, future | skip, route, skip | wrong any |
+| G18 | strengths 31 days old | pick + warning | no warning |
+| G19 | agy Claude pool 0%, Gemini pool healthy | Gemini models routable | all agy skipped |
+| G20 | review page with `<script>` in evidence | escaped | raw |
+Plus validator fixtures (cycle, unversioned id, unknown kind, rank group with unknown id) and behaviour anchors
+(`evals/run.sh` greps; static, as today).
+
+## 10. Three lenses
+
+- **UX (Joe):** one line per delegation says what ran and why; a logout stops loudly with the fix; his judgments are
+  versioned and re-asked when a model changes; refreshes are a page, not a diff.
+- **DX:** one JSON edit + validator changes an order; v1 catalog untouched, so nothing downstream breaks; other users
+  clear Joe's opinions locally without forking. Cost: two data files, a resolver, a hook.
+- **AX:** one command, fixed vocabulary (10 kinds, 3 demands), exit codes and JSON reasons; agents never parse tables.
+- **Traded away:** learning from outcomes (the resolver is a lookup; bake-offs feed it in phase 3); single-shot free
+  pool drains (D2, guarded not prevented); Joe's opinions ship to other users by default, labelled `by: Joe`.
 
 ## 11. Falsifiers
 
-- **The kinds don't fit real requests:** agents label >1 in 5 delegations `mechanical` or can't
-  choose a kind → the taxonomy is wrong; revisit before phase 2.
-- **Boards and Joe keep disagreeing** on the same kind across two refreshes → the proxy is measuring
-  the wrong thing for that kind; mark it `unmeasured` and lean on observations / bake-off.
-- **The health check lies:** a "healthy" CLI fails on auth in the first real week, or a status command
-  turns out to spend quota → zero-quota detection isn't reliable; fall back to on-failure detection only.
-- **`model-pick` is skipped:** transcripts show delegations without the kind → pick → why line →
-  the instruction isn't landing; make the delegation path call it rather than relying on the rule.
-- **Shared strengths drift from what machines reach** (orders full of models nobody here can call) →
-  fine by design, but if every pick falls to the overall-tier fallback the split isn't paying.
+- Agents can't pick a kind, or >1 in 5 delegations land in `mechanical` → taxonomy wrong; revisit before phase 2.
+- Boards and Joe disagree on the same kind for two refreshes → the proxy measures the wrong thing; mark it unmeasured.
+- A "healthy" CLI fails auth in the first week, or a status command turns out to spend quota → drop to on-failure detection.
+- Transcripts show delegations without the kind → pick → why line → the rule isn't landing; wire `model-pick` into the delegation path.
+- Most picks fall through to the overall-tier fallback → rankings cover the wrong models; widen the research.
+- Degraded refuters on most kinds here → D5 needs a second look with Joe (it is the expected case on this box today).
 
-## 12. Done (phase 1)
+## 12. What changed from v1 (and why)
 
-**Build done (what a `/goal` checks; nothing in it waits on Joe):** shellcheck, `./test.sh`,
-`./evals/run.sh`, `./verify-skills.sh` all pass; goldens G1–G16 pass and each fails when its guard is
-removed; `model-pick product-design` on this box prints a callable pick with a why line and exits 0;
-the health hook finishes in <15 s and prints nothing when healthy; the strengths review page is written
-to `~/.ai-context/`; a draft Change Log entry is shown in chat; `git status` clean on the branch.
+| v1 | v2 | From |
+|---|---|---|
+| "11 kinds" | 10: the list never had an 11th | refuter H4, rival |
+| catalog v2 + dual-write | v1 catalog kept; shared metadata in strengths.json with canonical ids | refuter C2/H3 |
+| order from #1 always | task-tier walk, routine build gets T2 | refuter C1, rival |
+| refuter T1 only, exit 4 | degraded fallback per D5 | refuter C4, rival |
+| stop on any logged-out CLI | stop only when no other healthy reach and the plan could serve | refuter H2, rival |
+| staleness vs local catalog | vs strengths.json, computed | refuter C2 |
+| agy 0% → pools | per-pool quota in health json | refuter H1 |
+| no modality rule | `requiredOutput` / `outputs` | rival |
+| ties undefined | rank groups, price breaks ties; observations by topological sort with promotion | refuter H5 |
+| skill writes HTML | deterministic renderer script | rival |
+| installer prompt for apps | `APPS` env; local overrides file | refuter M1 |
+| health serial | parallel, timeout lookup, SSH-aware display, `AIGI_NO_PROBE` | refuter H1, rival |
+Rejected from the rival: per-machine research of kind rankings (contradicts Joe's "strengths are the same on every
+machine"; costs quota on every box) and shipping observations empty (contradicts D8).
 
-**Handoff (Joe's gates, outside the goal):** Joe approves the review page (seed data) and the Change Log
-entry → push, open the PR, CI green. Must not change: `~/.ai/pools` format, catalog v1
-readers (dual-write), any existing pinned headline without its anchor moving with it.
+## 13. Done
 
-## 13. Open for Joe at approval
+**Build done (the `/goal` checks this; nothing in it waits on Joe):** shellcheck (with `model-pick`), `./test.sh`,
+`./evals/run.sh`, `./verify-skills.sh` pass; G1–G20 pass and each fails when its guard is removed; examples
+regenerated; `model-pick product-design` on this box prints a pick with a why line and exits 0; `model-health.sh`
+finishes in <15 s and prints nothing when healthy; the review page for the seed data is written to `~/.ai-context/`;
+a draft Change Log entry is shown in chat; `git status` clean on the branch.
+**Handoff (Joe's gates):** approve the seed review page and the Change Log entry → push, PR, CI green.
+**Must not change:** `~/.ai/pools` format, the v1 catalog's existing fields, any pinned headline without its anchor.
 
-1. `~/.ai/apps`: the installer asks which apps you're signed into on this machine (ChatGPT, Gemini, Claude), since app access can't be detected. OK?
-2. Nano Banana for people / novel scenes: give versions (Nano Banana 3 vs GPT-Image 2.6?), or leave it as a review-page question?
-4. D5 retires the flagship rule for refutation (§7, BEH-34). Confirm that's what you meant.
-3. Other users of the public repo inherit your observations by default, or start empty? (Recommend: inherit, labelled `by: Joe`, installer can clear.)
+## 14. Open for Joe at approval
+
+1. Kinds are 10, not 11. Is an 11th missing, or is 10 right?
+2. D5 consequence (§7): refuting Anthropic design work on this box gets a degraded Gemini refuter. Accept, or keep the
+   flagship rule for refutation?
+3. Nano Banana for people / novel scenes: give versions, or leave it as a review-page question?
