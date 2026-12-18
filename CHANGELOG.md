@@ -12,6 +12,28 @@ so the log reads as the project's decision history, not just a list of diffs.
 ## [Unreleased]
 
 ### Added
+- **Model routing by kind of work (2026-12-18, Claude).**
+  The ask: Joe kept ending up on a model that wasn't the best for the job.
+  Design (Astra 6.3 beats Opus 5.5 at product design), architecture versus
+  frontend planning, and image or video work each need a different model, on
+  any computer.
+  - **What changed:** Models are now ranked per kind of work across 10 kinds,
+    with an ordered list inside each tier. The shared data is
+    `routing/strengths.json` plus version-exact `routing/observations.json`.
+    `model-pick` makes the pick, and `hooks/model-health.sh` checks at session
+    start what this machine can reach. There are validators, a review-page
+    renderer, and goldens G1–G29, each tested against its guard removed
+    (G21–G29 came from a verify pass that caught an observation demoting the
+    model it promoted). BEH-29 and BEH-34 were rewritten and BEH-49–52 added;
+    BEH-48 was left for PR #100.
+  - **Why this approach:** Per-kind tiers come from the median of third-party
+    boards, Joe's observations override the boards per exact version, and the
+    health check is a zero-quota probe. A logged-out CLI stops the run only
+    when no other route reaches the model. bash 3.2 and jq only.
+  - **Considered and rejected:** one tier per model (it blurs design against
+    code); family-level observations ("Opus beats Astra" stops being true
+    between versions); ranking by pool health before strength (it routed to
+    weaker models); a full install step for the probe.
 - **Swarms: a portable backlog that workers claim (2026-12-04, Claude, #87).**
   The ask: update the instructions to better drive agent swarms, meaning long
   unattended runs where agents organize themselves, kept lean, Claude Code
