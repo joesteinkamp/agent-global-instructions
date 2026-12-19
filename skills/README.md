@@ -1,10 +1,12 @@
 # Skills
 
 Portable workflow shortcuts. Each `<name>/SKILL.md` is the single source of
-truth: it runs as `/<name>` in Claude Code and Cursor and as `$<name>` in Codex.
+truth: it runs as `/<name>` in Claude Code and Cursor, as `$<name>` in Codex,
+and on demand by name/intent in Antigravity.
 Install them with `../install-skills.sh` (all tools) or
 `../install-skills.sh claude cursor …`, which symlinks each directory into
-`~/.claude/skills`, `~/.codex/skills`, and `~/.cursor/skills`.
+`~/.claude/skills`, `~/.codex/skills`, `~/.cursor/skills`, and
+`~/.gemini/config/skills`.
 
 | Skill | What it does |
 |---------|--------------|
@@ -36,10 +38,10 @@ commit message / PR title. In Codex, write `$pr fix login redirect`.
 it off and prunes an installed link, so opting out self-heals.
 
 **Format — one dialect for every tool.** Frontmatter carries only `name` and
-`description`. The body must work unchanged in Claude Code, Codex, and Cursor,
-so it never uses Claude-only features: no `` !`cmd` `` injection (write "run
-`cmd`" and let the agent run it), no `$ARGUMENTS` (refer to "the request"), no
-`allowed-tools`.
+`description`. The body must work unchanged in Claude Code, Codex, Cursor, and
+Antigravity, so it never uses Claude-only features: no `` !`cmd` `` injection
+(write "run `cmd`" and let the agent run it), no `$ARGUMENTS` (refer to "the
+request"), no `allowed-tools`.
 
 **Why skills only.** Cursor reads `~/.claude/skills` and `~/.codex/skills` as
 well as `~/.cursor/skills`, and lists a command file and a skill of the same

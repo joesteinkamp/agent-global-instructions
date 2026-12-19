@@ -8,7 +8,7 @@
 #   ./install-skills.sh --no-design         # core skills only
 #
 # Sources, one directory per skill, each symlinked (never copied) into
-# ~/.claude/skills, ~/.codex/skills and ~/.cursor/skills:
+# ~/.claude/skills, ~/.codex/skills, ~/.cursor/skills and ~/.gemini/config/skills:
 #   skills/<name>/          core — always installed
 #   .agents/skills/ux-audit design group — vendored upstream, never edited here
 #
@@ -198,7 +198,7 @@ for t in "${targets[@]}"; do
       install_skills "$HOME/.cursor/skills"
       remove_legacy_commands "$HOME/.cursor/commands";;
     antigravity)
-      echo "  antigravity: skill install not supported here; skipped — its hooks are wired by install-hooks.sh";;
+      install_skills "$HOME/.gemini/config/skills";;
   esac
 done
 # The task-eval CLI (evals/task-eval.sh) is linked once, not per tool: skills call

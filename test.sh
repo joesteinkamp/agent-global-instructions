@@ -1692,8 +1692,8 @@ PY
   # Every skill reaches every skill-capable tool, as a link to this checkout,
   # and the install is idempotent.
   SK="$(mktemp -d)"
-  HOME="$SK" "$DIR/install-skills.sh" --no-design claude codex cursor >/dev/null 2>&1
-  HOME="$SK" "$DIR/install-skills.sh" --no-design claude codex cursor >/dev/null 2>&1
+  HOME="$SK" "$DIR/install-skills.sh" --no-design claude codex cursor antigravity >/dev/null 2>&1
+  HOME="$SK" "$DIR/install-skills.sh" --no-design claude codex cursor antigravity >/dev/null 2>&1
   miss=""
   for sf in "$DIR"/skills/*/SKILL.md; do
     sn="$(basename "$(dirname "$sf")")"
@@ -1701,8 +1701,10 @@ PY
       { [ -L "$SK/.$t/skills/$sn" ] && [ "$(readlink "$SK/.$t/skills/$sn")" = "$DIR/skills/$sn" ]; } \
         || miss="$miss $t/$sn"
     done
+    { [ -L "$SK/.gemini/config/skills/$sn" ] && [ "$(readlink "$SK/.gemini/config/skills/$sn")" = "$DIR/skills/$sn" ]; } \
+      || miss="$miss antigravity/$sn"
   done
-  [ -z "$miss" ] && ok "every skill is linked into claude, codex and cursor" \
+  [ -z "$miss" ] && ok "every skill is linked into claude, codex, cursor and antigravity" \
                  || bad "missing skill links:$miss"
   { [ ! -e "$SK/.claude/commands" ] && [ ! -e "$SK/.cursor/commands" ]; } \
     && ok "install-skills writes no command files" \
@@ -1802,19 +1804,20 @@ PY
   count_design() {  # $1 = HOME root -> 1 if the claude design skill link is present
     [ -L "$1/.claude/skills/ux-audit" ] && printf 1 || printf 0
   }
-  GT="$(mktemp -d)"; GS="$GT/.claude/skills"; CS="$GT/.cursor/skills"
-  HOME="$GT" "$DIR/install-skills.sh" --no-design claude cursor >/dev/null 2>&1
-  core_ok=1; [ -L "$GS/pr" ] || core_ok=0
-  off_ok=1; if [ -e "$GS/ux-audit" ] || [ -e "$CS/ux-audit" ]; then off_ok=0; fi
-  HOME="$GT" "$DIR/install-skills.sh" --design claude cursor >/dev/null 2>&1
+  GT="$(mktemp -d)"; GS="$GT/.claude/skills"; CS="$GT/.cursor/skills"; AS="$GT/.gemini/config/skills"
+  HOME="$GT" "$DIR/install-skills.sh" --no-design claude cursor antigravity >/dev/null 2>&1
+  core_ok=1; [ -L "$GS/pr" ] && [ -L "$AS/pr" ] || core_ok=0
+  off_ok=1; if [ -e "$GS/ux-audit" ] || [ -e "$CS/ux-audit" ] || [ -e "$AS/ux-audit" ]; then off_ok=0; fi
+  HOME="$GT" "$DIR/install-skills.sh" --design claude cursor antigravity >/dev/null 2>&1
   on_ok=1
   [ -L "$GS/ux-audit" ] && [ -f "$GS/ux-audit/SKILL.md" ] || on_ok=0
   [ -L "$CS/ux-audit" ] && [ -f "$CS/ux-audit/SKILL.md" ] || on_ok=0
-  HOME="$GT" "$DIR/install-skills.sh" --no-design claude cursor >/dev/null 2>&1
-  pr_ok=1; if [ -e "$GS/ux-audit" ] || [ -e "$CS/ux-audit" ]; then pr_ok=0; fi
-  [ -L "$GS/pr" ] || pr_ok=0
+  [ -L "$AS/ux-audit" ] && [ -f "$AS/ux-audit/SKILL.md" ] || on_ok=0
+  HOME="$GT" "$DIR/install-skills.sh" --no-design claude cursor antigravity >/dev/null 2>&1
+  pr_ok=1; if [ -e "$GS/ux-audit" ] || [ -e "$CS/ux-audit" ] || [ -e "$AS/ux-audit" ]; then pr_ok=0; fi
+  [ -L "$GS/pr" ] && [ -L "$AS/pr" ] || pr_ok=0
   { [ "$core_ok" = 1 ] && [ "$off_ok" = 1 ] && [ "$on_ok" = 1 ] && [ "$pr_ok" = 1 ]; } \
-    && ok "design group: skill link on claude/cursor, --no-design prunes it, core stays" \
+    && ok "design group: skill link on claude/cursor/antigravity, --no-design prunes it, core stays" \
     || bad "design group gating (core=$core_ok off=$off_ok on=$on_ok pruned=$pr_ok)"
   rm -rf "$GT"
 
@@ -1909,13 +1912,14 @@ PY
                     || bad ".claude/.cursor skills symlinks into .agents/skills (canonical tree)"
 
   MT="$(mktemp -d)"
-  HOME="$MT" bash "$DIR/install-skills.sh" claude codex cursor >/dev/null 2>&1
-  if [ -L "$MT/.codex/skills/pr" ] && [ -L "$MT/.cursor/skills/pr" ] \
+  HOME="$MT" bash "$DIR/install-skills.sh" claude codex cursor antigravity >/dev/null 2>&1
+  if [ -L "$MT/.codex/skills/pr" ] && [ -L "$MT/.cursor/skills/pr" ] && [ -L "$MT/.gemini/config/skills/pr" ] \
      && [ -L "$MT/.codex/skills/ux-audit" ] && [ -f "$MT/.codex/skills/ux-audit/SKILL.md" ] \
-     && [ -L "$MT/.cursor/skills/ux-audit" ] && [ -f "$MT/.cursor/skills/ux-audit/SKILL.md" ]; then
-    ok "install-skills links codex/cursor skills (+ the design skill)"
+     && [ -L "$MT/.cursor/skills/ux-audit" ] && [ -f "$MT/.cursor/skills/ux-audit/SKILL.md" ] \
+     && [ -L "$MT/.gemini/config/skills/ux-audit" ] && [ -f "$MT/.gemini/config/skills/ux-audit/SKILL.md" ]; then
+    ok "install-skills links codex/cursor/antigravity skills (+ the design skill)"
   else
-    bad "install-skills links codex/cursor skills (+ the design skill)"
+    bad "install-skills links codex/cursor/antigravity skills (+ the design skill)"
   fi
 
   # Cursor hooks: top-level version:1, flat entries, idempotent through merge.
@@ -4247,6 +4251,26 @@ HOME="$SC" bash "$DIR/uninstall.sh" claude codex cursor >/dev/null 2>&1
 { [ -f "$SC/.claude/skills/pr/SKILL.md" ] && [ -L "$SC/.codex/skills/sync" ] && [ -L "$SC/.cursor/skills/verify" ]; } \
   && ok "uninstall: a conflicting skill name is left exactly as it was" \
   || bad "uninstall: a conflicting skill name is left exactly as it was"
+# Antigravity skills: foreign symlinks (e.g. project-starter-pack) survive install & uninstall;
+# our own links are added by install-skills.sh and removed by uninstall.sh antigravity.
+SCA="$LT/skill-ag"; rm -rf "$SCA"; mkdir -p "$SCA/.gemini/config/skills" "$SCA/external-validate"
+ln -s "$SCA/external-validate" "$SCA/.gemini/config/skills/validate"
+ln -s "$SCA/external-validate" "$SCA/.gemini/config/skills/pr"
+HOME="$SCA" bash "$DIR/install-skills.sh" --design antigravity > "$SCA/out" 2>&1
+{ grep -qF "  conflict: $SCA/.gemini/config/skills/pr " "$SCA/out" \
+  && [ "$(readlink "$SCA/.gemini/config/skills/pr")" = "$SCA/external-validate" ] \
+  && [ "$(readlink "$SCA/.gemini/config/skills/validate")" = "$SCA/external-validate" ] \
+  && [ -L "$SCA/.gemini/config/skills/sync" ] \
+  && [ -L "$SCA/.gemini/config/skills/ux-audit" ]; } \
+  && ok "install-skills antigravity: links skills, reports conflict, preserves foreign symlinks" \
+  || bad "install-skills antigravity: links skills, reports conflict, preserves foreign symlinks"
+HOME="$SCA" bash "$DIR/uninstall.sh" antigravity >/dev/null 2>&1
+{ [ ! -e "$SCA/.gemini/config/skills/sync" ] && [ ! -L "$SCA/.gemini/config/skills/sync" ] \
+  && [ ! -e "$SCA/.gemini/config/skills/ux-audit" ] && [ ! -L "$SCA/.gemini/config/skills/ux-audit" ] \
+  && [ "$(readlink "$SCA/.gemini/config/skills/pr")" = "$SCA/external-validate" ] \
+  && [ "$(readlink "$SCA/.gemini/config/skills/validate")" = "$SCA/external-validate" ]; } \
+  && ok "uninstall antigravity: removes only our skill links and preserves foreign symlinks" \
+  || bad "uninstall antigravity: removes only our skill links and preserves foreign symlinks"
 # Through install.sh the conflict lands in the run's closing summary, after the last layer.
 SCI="$LT/skill-conflict-installsh"; rm -rf "$SCI"; mkdir -p "$SCI/.claude/skills/pr"
 printf 'my own pr skill\n' > "$SCI/.claude/skills/pr/SKILL.md"
