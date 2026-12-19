@@ -231,8 +231,8 @@ first: they define the kinds, the demands, the evidence order and the median-boa
 S1. **Snapshot.** Find the harness checkout (`cd -P` into this skill's directory,
    then `../..`). Copy `routing/strengths.json` to
    `~/.ai-context/model-strengths-<today>/current.json`. Write nothing in the checkout yet.
-S2. **Research each kind's boards.** `MODEL-ROUTING.md` lists them per kind (the
-   `boards` map in strengths.json carries their URLs). Fan out to three parallel
+S2. **Research each kind's boards.** The `boards` list of each kind in
+   strengths.json names them, and the `boards` map carries their URLs. Fan out to three parallel
    unnamed subagents: code kinds, design kinds, general kinds. Each returns, per
    kind, every model the boards rank with its rank and score per board and the
    retrieval date, read from the board itself (never a mirror or blog). Include
@@ -240,6 +240,12 @@ S2. **Research each kind's boards.** `MODEL-ROUTING.md` lists them per kind (the
    Look for boards newer than the list; add one only if it is maintained and
    independent, and say why. Where a kind has no board, keep it `unmeasured` and
    carry the current (installer's) order forward.
+   **Cross-checks, never counted:** a site that repackages another board's votes
+   would count them twice in the median. Read these only to spot a stale or
+   misread board: modelgrep.com (re-sorts DesignArena's website Elo, API models
+   only), benchlm.ai (aggregates Artificial Analysis, Vals and lab-reported
+   results), ui-bench.dev (one AI judge, stale since the Opus 4.8 era; its
+   "would a design lead ship this?" rubric suits a bake-off instead).
 S3. **Build the proposal** as `~/.ai-context/model-strengths-<today>/proposed.json`:
    new models get canonical ids (`<family-ish>-<line>-<version>`, lowercase,
    carrying the version), `series` and `version`; tiers per kind by the median board; rank groups
