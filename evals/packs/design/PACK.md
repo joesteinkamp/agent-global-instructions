@@ -1,6 +1,6 @@
 # Design pack
 
-For any change that touches UI. Joe's rule (2026-12-19): screenshots are
+For any change that touches UI. Joe's rule (2026-12-18): screenshots are
 evaluated every time new design work is done.
 
 ```sh
@@ -88,7 +88,7 @@ severity. Refs are normalised (an image path becomes its id), unsourced findings
 are kept aside, and a `blocker` anywhere or a grader `fail` lowers `pass` to
 `with-issues`. The verdict records how many images it was shown of how many.
 
-Probed 2026-12-19: agy (Gemini Carbon), codex (GPT-6 Luna) and claude (Sonnet)
+Probed 2026-12-18: agy (Gemini Carbon), codex (GPT-6 Luna) and claude (Sonnet)
 each read a random word back from a PNG in headless mode. grok was not probed
 (its usage limit had been reached).
 
@@ -107,7 +107,7 @@ each read a random word back from a PNG in headless mode. grok was not probed
 `goldens/run.sh --live` also asserts that the grader scores good at least 30
 points above bad and raises at least one blocker on bad, with the gate details
 withheld from its prompt so it has to see the defects. That spends quota.
-Withheld-gates run (2026-12-19): good 90, bad 32, two blockers.
+Withheld-gates run (2026-12-18): good 90, bad 32, two blockers.
 
 ## Known gaps
 

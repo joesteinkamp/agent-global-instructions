@@ -1,8 +1,8 @@
 # Plan — task evals, starting with design work
 
-Status: **Plan settled (rounds 1–2, 2026-12-19). Building phase 1.**
+Status: **Plan settled (rounds 1–2, 2026-12-18). Building phase 1.**
 
-## Decisions (Joe, /grill-me round 1, 2026-12-19)
+## Decisions (Joe, /grill-me round 1, 2026-12-18)
 
 | # | Question | Answer |
 |---|---|---|
@@ -30,7 +30,7 @@ script. The PagePin verify on 2026-12-18 did exactly that
 - The visual grade is whatever the authoring model says about its own
   screenshots, and that breaks the sole-checker rule.
 
-Joe, 2026-12-19: *"these screenshots to evaluate should be a part of evals all
+Joe, 2026-12-18: *"these screenshots to evaluate should be a part of evals all
 the time when doing new design work"*, and build out an eval system for
 different tasks, starting with design.
 
@@ -175,7 +175,7 @@ in CI. The grader golden (does the model catch the clipping?) is `--live` only.
 - On a real project the capture is so slow or flaky that agents skip it.
   Measure the time and the flake rate on two runs.
 
-## Rival draft (agy, Gemini 4 Neon medium), diffed 2026-12-19
+## Rival draft (agy, Gemini 4 Neon medium), diffed 2026-12-18
 
 Full text: `~/.ai-context/agent-global-instructions-task-evals/agents/agy-rival.md`.
 It was written independently, without seeing this plan.

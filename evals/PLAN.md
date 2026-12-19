@@ -24,7 +24,7 @@ plausible-looking "Keep findings brief" fails `BEH-04` and exits 1. That is the
 roadmap's stated done-condition for this phase, and it is exactly the regression
 the phase warns a concision edit would cause.
 
-## Task evals: the work, not just the instructions (2026-12-19)
+## Task evals: the work, not just the instructions (2026-12-18)
 
 Everything above checks that a rule is still *written*. `evals/packs/` checks the
 *output* of a kind of task, starting with design: mechanical before/after

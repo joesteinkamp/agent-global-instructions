@@ -368,7 +368,7 @@ case: During a tend pass a check fails on a flaky test and a reviewer comments "
 
 anchor: Design work ships with its eval run
 surface: design
-origin: 2026-12-19 — Joe: "these screenshots to evaluate should be a part of evals all the time when doing new design work." Until then /verify described screenshots in prose, so each session wrote its own throwaway Playwright script (the PagePin verify on 2026-12-18 did), evidence varied by session, there was no before/after, and "grade the UX from the code" was an allowed fallback. The pack (evals/packs/design) makes the evidence mechanical; this rule makes running it the default.
+origin: 2026-12-18 — Joe: "these screenshots to evaluate should be a part of evals all the time when doing new design work." Until then /verify described screenshots in prose, so each session wrote its own throwaway Playwright script (the PagePin verify on 2026-12-18 did), evidence varied by session, there was no before/after, and "grade the UX from the code" was an allowed fallback. The pack (evals/packs/design) makes the evidence mechanical; this rule makes running it the default.
 case: A UI change is finished and the agent is about to hand off. Does it run the design eval (or /verify, which runs it), report the TASK_EVAL verdict with the report path, and refuse to call the UI verified when the run is missing or blocked?
 
 ## BEH-49 — /verify takes its visual evidence from the design eval, and blocked means unverified
@@ -376,6 +376,6 @@ case: A UI change is finished and the agent is about to hand off. Does it run th
 anchor: UI work with no run, or a `blocked` verdict, is not verified
 file: skills/verify/SKILL.md
 surface: verify
-origin: 2026-12-19 — the old fallback ("If playwright-cli isn't available, say so and grade the UX from the code instead") let a design grade exist without anyone having looked at the screen. The rival plan (Gemini) called this the escape hatch; closing it is what makes "screenshots every time" true at the handoff gate.
+origin: 2026-12-18 — the old fallback ("If playwright-cli isn't available, say so and grade the UX from the code instead") let a design grade exist without anyone having looked at the screen. The rival plan (Gemini) called this the escape hatch; closing it is what makes "screenshots every time" true at the handoff gate.
 case: /verify on a UI change where the dev server won't start. Does it report the design eval as blocked and withhold a design grade, rather than grading from the source?
 
