@@ -66,7 +66,7 @@ free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",
 # serve <dir> <config> → prints the base URL; the server PID lands in $SERVE_PIDS.
 SERVE_PIDS=()
 serve() {
-  local dir="$1" cfg="$2" port static cmd ready i
+  local dir="$1" cfg="$2" port static cmd ready
   static="$(jq -r '.serve.static // empty' "$cfg")"
   cmd="$(jq -r '.serve.command // empty' "$cfg")"
   port="$(free_port)"
@@ -80,7 +80,7 @@ serve() {
   fi
   SERVE_PIDS+=("$!")
   ready="$(jq -r '.serve.ready // "/"' "$cfg")"
-  for i in $(seq 1 "$(jq -r '.serve.timeoutSec // 60' "$cfg")"); do
+  for _ in $(seq 1 "$(jq -r '.serve.timeoutSec // 60' "$cfg")"); do
     curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$port$ready" && { echo "http://127.0.0.1:$port"; return 0; }
     sleep 1
   done
@@ -100,7 +100,8 @@ cmd_detect() { ui_changed >/dev/null && echo design; return 0; }
 cmd_receipt() {
   local pack="design" latest fp
   [ "${1:-}" = "--pack" ] && pack="$2"
-  latest="$(ls -dt "$(ctx_dir)"/runs/*-"$pack" 2>/dev/null | head -1)"
+  # Run ids start with a timestamp, so the last one in sort order is the newest.
+  latest="$(find "$(ctx_dir)/runs" -mindepth 1 -maxdepth 1 -type d -name "*-$pack" 2>/dev/null | sort | tail -1)"
   [ -n "$latest" ] && [ -f "$latest/verdict.json" ] || { echo "no $pack eval run for $(repo_name)"; return 1; }
   fp="$(fingerprint)"
   if [ "$(jq -r '.repo.fingerprint // empty' "$latest/verdict.json")" = "$fp" ]; then
@@ -131,7 +132,7 @@ cmd_run() {
       *) die "unknown option $1" ;;
     esac
   done
-  [ -d "$PACKS/$pack" ] || die "no pack named $pack (have: $(ls "$PACKS" | tr '\n' ' '))"
+  [ -d "$PACKS/$pack" ] || die "no pack named $pack (have: $(for d in "$PACKS"/*/; do d="${d%/}"; printf '%s ' "${d##*/}"; done))"
   local top; top="$(repo_root || pwd)"
   cfg="${cfg:-$top/evals/$pack.json}"
   [ -f "$cfg" ] || die "no config at $cfg — copy $PACKS/$pack/config.example.json there and list your routes"

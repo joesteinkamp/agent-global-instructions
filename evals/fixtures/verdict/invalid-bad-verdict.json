@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "pack": "design",
+  "runId": "20261219-120000-design",
+  "timestamp": "2026-12-19T12:00:00Z",
+  "goal": "Add a Team plan card",
+  "repo": {
+    "name": "example-app",
+    "sha": "abc1234",
+    "fingerprint": "0123456789abcdef"
+  },
+  "evidence": {
+    "base": "http://127.0.0.1:5173",
+    "before": {
+      "source": "default branch (main @ abc1233)",
+      "base": "http://127.0.0.1:5174"
+    },
+    "breakpoints": [
+      390,
+      1280
+    ],
+    "screenshots": [
+      {
+        "id": "home-390-default",
+        "route": "home",
+        "path": "/",
+        "breakpoint": 390,
+        "state": "default",
+        "touched": true,
+        "file": "after/shots/home-390-default.png",
+        "before": "before/shots/home-390-default.png",
+        "diff": {
+          "pct": 4.2,
+          "sizeChanged": true,
+          "file": "diffs/home-390-default.png"
+        },
+        "error": null
+      },
+      {
+        "id": "home-1280-default",
+        "route": "home",
+        "path": "/",
+        "breakpoint": 1280,
+        "state": "default",
+        "touched": true,
+        "file": "after/shots/home-1280-default.png",
+        "before": "before/shots/home-1280-default.png",
+        "diff": {
+          "pct": 2.1,
+          "sizeChanged": false,
+          "file": "diffs/home-1280-default.png"
+        },
+        "error": null
+      }
+    ]
+  },
+  "gates": {
+    "passed": 7,
+    "failed": 0,
+    "warned": 0,
+    "skipped": 1,
+    "results": [
+      {
+        "id": "G-01",
+        "name": "evidence-completeness",
+        "status": "pass",
+        "detail": "2/2 screenshots",
+        "hard": true
+      },
+      {
+        "id": "G-02",
+        "name": "accessibility-floor",
+        "status": "pass",
+        "detail": "0 serious/critical",
+        "hard": true
+      },
+      {
+        "id": "G-06",
+        "name": "no-horizontal-overflow",
+        "status": "pass",
+        "detail": "ok",
+        "hard": true
+      },
+      {
+        "id": "G-08",
+        "name": "token-drift",
+        "status": "skip",
+        "detail": "not built in v1",
+        "hard": false
+      }
+    ]
+  },
+  "graders": [],
+  "graderStatus": "not-run",
+  "verdict": "ok",
+  "blockedReason": null
+}
