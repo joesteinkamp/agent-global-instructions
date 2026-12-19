@@ -99,8 +99,10 @@ if [ -n "$ui_files" ] && [ "$lines" -ge "$ui_min_lines" ]; then
   for r in "$HOME/.ai-context/$repo_name-verify"/*/report.html "$HOME/.ai-context/$repo_name-evals"/runs/*/verdict.json; do
     [ -e "$r" ] || continue
     # A blocked, failed, empty or unreadable eval run is not evidence the UI was checked.
+    # The top-level verdict only (a grader's nested verdict doesn't count), and never a
+    # run whose verdict failed its contract.
     case "$r" in *.json)
-      grep -Eq '"verdict": *"(pass|with-issues)"' "$r" 2>/dev/null || continue ;;
+      jq -e '(.verdict == "pass" or .verdict == "with-issues") and (.contractErrors // [] | length) == 0' "$r" >/dev/null 2>&1 || continue ;;
     esac
     if [ -z "$report" ] || [ "$r" -nt "$report" ]; then report="$r"; fi
   done

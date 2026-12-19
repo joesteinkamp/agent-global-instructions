@@ -15,10 +15,12 @@
 #   5. every grader finding cites a screenshot id, a gate id, or a file:line
 #   6. a grader "blocker" finding (sourced or not), or a grader verdict of "fail", rules
 #      out a top-level "pass"
-#   7. a design pass/with-issues carries every hard gate G-01…G-06 as hard, plus G-07
+#   7. a design pass/with-issues carries every hard gate G-01…G-06 as hard and not
+#      skipped, plus G-07, and no gate of any kind with status "fail"
 #   8. graderStatus "ran" exactly when graders is non-empty
-#   9. every screenshot has its required fields, and pass/with-issues needs at least one
-#      that didn't error
+#   9. every screenshot has its required fields, and pass/with-issues needs every one of
+#      them free of errors
+#  11. authorFamily is a known family (Anthropic, Google, OpenAI, xAI)
 #  10. finding severities come from the schema's enum
 set -uo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -64,8 +66,9 @@ check() {
         ( if $v.pack == "design" and ($v.verdict == "pass" or $v.verdict == "with-issues") then
             ((.gates.results // []) as $gs
              | (["G-01","G-02","G-03","G-04","G-05","G-06"][] as $id
-                | select(([ $gs[] | select(.id == $id and .hard == true) ] | length) == 0)
-                | "rule 7: design verdict \($v.verdict) without hard gate \($id)"),
+                | select(([ $gs[] | select(.id == $id and .hard == true and .status != "skip") ] | length) == 0)
+                | "rule 7: design verdict \($v.verdict) without hard, run gate \($id)"),
+               ([ $gs[] | select(.status == "fail") | .id ] as $f | if ($f | length) > 0 then "rule 7: gate(s) \($f | join(",")) failed but verdict is \($v.verdict)" else empty end),
                (if ([ $gs[] | select(.id == "G-07") ] | length) == 0 then "rule 7: design verdict \($v.verdict) without G-07" else empty end))
           else empty end ),
         ( if ($v.graderStatus == "ran") != (((.graders // []) | length) > 0)
@@ -74,8 +77,11 @@ check() {
           | select((["id","route","breakpoint","state","file"] - keys) != [])
           | "rule 9: screenshot \($sh.id // "?") is missing fields" ),
         ( if ($v.verdict == "pass" or $v.verdict == "with-issues")
-             and ([ ($v.evidence.screenshots // [])[] | select(.error == null) ] | length) == 0
-          then "rule 9: every screenshot errored but verdict is \($v.verdict)" else empty end )
+             and ([ ($v.evidence.screenshots // [])[] | select(.error != null) ] | length) > 0
+          then "rule 9: a screenshot errored but verdict is \($v.verdict)" else empty end ),
+        ( (.graders // [])[] | . as $gr
+          | select((["anthropic","google","openai","xai"] | index(($gr.authorFamily // "") | ascii_downcase)) == null)
+          | "rule 11: authorFamily \($gr.authorFamily // "?") is not a known family" )
       ] | .[] | "  " + .' "$f" | { out="$(cat)"; [ -z "$out" ] || { echo "$out"; return 1; }; }
 }
 

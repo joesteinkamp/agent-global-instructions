@@ -14,10 +14,11 @@ export TASK_EVAL_BLIND_GATES=1
 G="$(cd "$(dirname "$0")" && pwd)"
 ENGINE="$G/../../../task-eval.sh"
 OUT="$(mktemp -d "${TMPDIR:-/tmp}/design-goldens.XXXXXX")"
-pids=()
-trap 'for p in ${pids[@]+"${pids[@]}"}; do kill "$p" 2>/dev/null; done' EXIT
+# serve() runs inside $(…), a subshell, so PIDs go to a file the trap reads.
+PIDS="$OUT/server.pids"; : > "$PIDS"
+trap 'while IFS= read -r p; do kill "$p" 2>/dev/null; done < "$PIDS"' EXIT
 port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()'; }
-serve() { local p; p="$(port)"; ( cd "$G/site/$1" && exec python3 -m http.server "$p" --bind 127.0.0.1 ) >/dev/null 2>&1 & pids+=("$!")
+serve() { local p; p="$(port)"; ( cd "$G/site/$1" && exec python3 -m http.server "$p" --bind 127.0.0.1 ) >/dev/null 2>&1 & echo "$!" >> "$PIDS"
   for _ in $(seq 1 30); do curl -s -o /dev/null "http://127.0.0.1:$p/" && break; sleep 0.2; done; echo "http://127.0.0.1:$p"; }
 BASE="$(serve base)"; GOOD="$(serve good)"; BAD="$(serve bad)"
 fails=0

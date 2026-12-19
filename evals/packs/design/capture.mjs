@@ -125,31 +125,8 @@ try {
               return r.violations.map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.length, targets: v.nodes.slice(0, 3).map((n) => n.target.join(' ')) }));
             });
           }
-          // Reduced motion: reload with the preference, replay the default state, and count
-          // animations that are actually running and move something. A declared-but-idle
-          // transition (Tailwind's `transition`) is not motion, and neither is a color or
-          // opacity fade (WCAG 2.3.3). Hover-triggered transitions are replayed by the state.
-          await page.emulateMedia({ reducedMotion: 'reduce' });
-          await page.reload({ waitUntil: 'load', timeout: 30000 });
-          if (states[st]) await runSteps(page, states[st]).catch(() => {});
-          await page.waitForTimeout(150);
-          shot.motionUnderReducedMotion = await page.evaluate(() => {
-            const MOVES = /^(transform|translate|rotate|scale|top|left|right|bottom|inset|margin|padding|width|height|max-height|max-width|offset|scroll)/;
-            const out = [];
-            for (const a of document.getAnimations ? document.getAnimations() : []) {
-              if (a.playState !== 'running') continue;
-              const t = a.effect && a.effect.getTiming ? a.effect.getTiming() : {};
-              if ((Number(t.duration) || 0) <= 10 && t.iterations !== Infinity) continue;
-              const kf = a.effect && a.effect.getKeyframes ? a.effect.getKeyframes() : [];
-              const props = a.transitionProperty ? [a.transitionProperty] : [...new Set(kf.flatMap((k) => Object.keys(k)))];
-              if (!props.some((p) => MOVES.test(p.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase())))) continue;
-              const el = a.effect && a.effect.target;
-              const who = el ? (el.id ? '#' + el.id : el.localName + (el.classList && el.classList[0] ? '.' + el.classList[0] : '')) : '?';
-              out.push(`${who} (${a.animationName || a.transitionProperty || 'waapi'})`);
-            }
-            return { count: out.length, sample: out.slice(0, 5), waapiRunning: out.length };
-          });
-          await page.emulateMedia({ reducedMotion: 'no-preference' });
+          // Measured on the same render as the screenshot (scrolled-through, fonts ready),
+          // before the reduced-motion reload below.
           const size = await page.evaluate(() => ({ w: document.documentElement.scrollWidth, h: document.documentElement.scrollHeight }));
           shot.horizontalOverflow = size.w > bp + 1;
           shot.pageSize = size;
@@ -160,10 +137,46 @@ try {
             for (const el of document.querySelectorAll('a,button,input,select,textarea,label,h1,h2,h3,h4,p,li,img,[role=button]')) {
               const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
               if (!r.width || !r.height || s.visibility === 'hidden' || s.display === 'none' || Number(s.opacity) === 0) continue;
+              // Inside a horizontal scroller (a tab strip, a carousel) crossing the edge is the design.
+              let p = el.parentElement, scroller = false;
+              while (p && p !== document.body) { const o = getComputedStyle(p).overflowX; if (o === 'auto' || o === 'scroll') { scroller = true; break; } p = p.parentElement; }
+              if (scroller) continue;
               if (r.right > vw + 1 && r.left < vw) out.push((el.id ? '#' + el.id : el.localName) + ` (${Math.round(r.right)}px)`);
             }
             return out.slice(0, 8);
           }, bp);
+          // Reduced motion: reload with the preference, replay the default state, and count
+          // animations that are actually running and move something. A declared-but-idle
+          // transition (Tailwind's `transition`) is not motion, and neither is a color or
+          // opacity fade (WCAG 2.3.3). Hover-triggered transitions are replayed by the state.
+          await page.emulateMedia({ reducedMotion: 'reduce' });
+          await page.reload({ waitUntil: 'load', timeout: 30000 });
+          // Sampled every 25ms for 600ms, starting before the state's steps replay: a 150ms
+          // transition must be caught while it runs, not after it has ended.
+          const sample = page.evaluate(() => new Promise((resolve) => {
+            const seen = new Map(); const t0 = performance.now();
+            const tick = () => { for (const x of probe()) seen.set(x, 1); if (performance.now() - t0 < 600) setTimeout(tick, 25); else resolve([...seen.keys()]); };
+            function probe() {
+            const MOVES = /^(transform|translate|rotate|scale|top|left|right|bottom|inset|margin|padding|width|height|max-height|max-width|offset|scroll)/;
+            const out = [];
+            for (const a of document.getAnimations ? document.getAnimations() : []) {
+              if (a.playState !== 'running') continue;
+              const t = a.effect && a.effect.getComputedTiming ? a.effect.getComputedTiming() : {};
+              if ((Number(t.duration) || 0) <= 10 && t.iterations !== Infinity) continue;
+              const kf = a.effect && a.effect.getKeyframes ? a.effect.getKeyframes() : [];
+              const props = a.transitionProperty ? [a.transitionProperty] : [...new Set(kf.flatMap((k) => Object.keys(k)))];
+              if (!props.some((p) => MOVES.test(p.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase())))) continue;
+              const el = a.effect && a.effect.target;
+              const who = el ? (el.id ? '#' + el.id : el.localName + (el.classList && el.classList[0] ? '.' + el.classList[0] : '')) : '?';
+              out.push(`${who} (${a.animationName || a.transitionProperty || 'waapi'})`);
+            }
+            return out;
+            }
+            tick();
+          }));
+          if (states[st]) await runSteps(page, states[st]).catch(() => {});
+          const moving = await sample;
+          shot.motionUnderReducedMotion = { count: moving.length, sample: moving.slice(0, 5), waapiRunning: moving.length };
         } catch (e) {
           shot.error = String(e.message).split('\n')[0].slice(0, 300);
         }

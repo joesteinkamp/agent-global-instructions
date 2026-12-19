@@ -495,13 +495,13 @@ fi
 TEH="$(mktemp -d)"; TEG="$(mktemp -d)/repo"; mkdir -p "$TEG"
 ( cd "$TEG" && git init -q && git config user.email t@t.t && git config user.name t && echo a > a.txt && git add -A && git commit -qm init ) >/dev/null 2>&1
 te_run="$TEH/.ai-context/repo-evals/runs/20260101-000000-1-design"; mkdir -p "$te_run/after"; echo '{}' > "$te_run/after/capture.json"
-te_fp="$(cd "$TEG" && HOME="$TEH" bash -c 'source <(sed -n "/^realpath_()/p;/^sha256()/p;/^fingerprint()/,/^}/p" "$0"); fingerprint' "$DIR/evals/task-eval.sh")"
-jq --arg fp "$te_fp" '.repo = {name: "repo", sha: "x", fingerprint: $fp, afterSource: "tree"}' "$DIR/evals/fixtures/verdict/valid.json" > "$te_run/verdict.json"
+te_fp="$(cd "$TEG" && HOME="$TEH" bash -c 'eval "$(sed -n "/^realpath_()/p;/^sha256()/p;/^fingerprint()/,/^}/p" "$0")"; fingerprint' "$DIR/evals/task-eval.sh")"
+jq --arg fp "$te_fp" '.repo = {name: "repo", sha: "x", fingerprint: $fp, afterSource: "tree"}' "$DIR/evals/fixtures/verdict/valid-with-grader.json" > "$te_run/verdict.json"
 te_r1="$(cd "$TEG" && HOME="$TEH" "$DIR/evals/task-eval.sh" receipt 2>&1)"; te_c1=$?
 echo new > "$TEG/new.txt"; te_r2="$(cd "$TEG" && HOME="$TEH" "$DIR/evals/task-eval.sh" receipt 2>&1)"; te_c2=$?
-te_fp2="$(cd "$TEG" && HOME="$TEH" bash -c 'source <(sed -n "/^realpath_()/p;/^sha256()/p;/^fingerprint()/,/^}/p" "$0"); fingerprint' "$DIR/evals/task-eval.sh")"
+te_fp2="$(cd "$TEG" && HOME="$TEH" bash -c 'eval "$(sed -n "/^realpath_()/p;/^sha256()/p;/^fingerprint()/,/^}/p" "$0")"; fingerprint' "$DIR/evals/task-eval.sh")"
 echo changed > "$TEG/new.txt"
-te_fp3="$(cd "$TEG" && HOME="$TEH" bash -c 'source <(sed -n "/^realpath_()/p;/^sha256()/p;/^fingerprint()/,/^}/p" "$0"); fingerprint' "$DIR/evals/task-eval.sh")"
+te_fp3="$(cd "$TEG" && HOME="$TEH" bash -c 'eval "$(sed -n "/^realpath_()/p;/^sha256()/p;/^fingerprint()/,/^}/p" "$0")"; fingerprint' "$DIR/evals/task-eval.sh")"
 { [ -n "$te_fp" ] && [ "$te_c1" = 0 ] && printf '%s' "$te_r1" | grep -q '^fresh:' && [ "$te_c2" != 0 ] && [ "$te_fp2" != "$te_fp3" ]; } \
   && ok "task-eval: receipt is fresh for its tree, stale after an edit, and untracked contents count" \
   || { bad "task-eval: receipt is fresh for its tree, stale after an edit, and untracked contents count"; echo "    fp=$te_fp r1=$te_r1 r2=$te_r2"; }
@@ -512,6 +512,16 @@ te_b="$(cd "$TEG" && HOME="$TEH" "$DIR/evals/task-eval.sh" baseline accept "$te_
 { [ "$te_c3" != 0 ] && [ "$te_cb" != 0 ] && [ ! -e "$TEH/.ai-context/repo-evals/baselines" ]; } \
   && ok "task-eval: a blocked run is neither a receipt nor a baseline" \
   || { bad "task-eval: a blocked run is neither a receipt nor a baseline"; echo "    receipt=$te_r3 baseline=$te_b"; }
+# The grade merge, without a live grader: an image path, an "(diff)" ref and "critical"
+# normalise; an unsourced blocker is kept and still lowers pass; the result is valid.
+TEM="$(mktemp -d)"; cp "$DIR/evals/fixtures/verdict/valid.json" "$TEM/v.json"
+te_g='{"canary":"x","verdict":"pass","overallScore":80,"findings":[{"severity":"critical","title":"a","evidence":{"ref":"after/shots/home-390-default.png"}},{"severity":"low","title":"b","evidence":{"ref":"home-390-default (diff)"}},{"severity":"blocker","title":"c","evidence":{"ref":"somewhere"}}]}'
+bash -c 'eval "$(sed -n "/^family_of()/,/^}/p;/^merge_grade()/,/^}/p" "$0")"; merge_grade "$1" "$2" agy gemini-4-carbon-high Anthropic 2 2' "$DIR/evals/task-eval.sh" "$TEM/v.json" "$te_g" >/dev/null 2>&1
+{ jq -e '.verdict == "with-issues" and .graderStatus == "ran" and (.graders[0].findings | map(.evidence.ref) | index("home-390-default~diff") != null)
+         and (.graders[0].findings[0].severity == "blocker") and (.graders[0].unsourcedFindings | length) == 1' "$TEM/v.json" >/dev/null 2>&1 \
+  && "$DIR/evals/check-verdict.sh" "$TEM/v.json" >/dev/null 2>&1; } \
+  && ok "task-eval: a grade merges with refs normalised, unsourced findings kept, and a blocker lowering pass" \
+  || bad "task-eval: a grade merges with refs normalised, unsourced findings kept, and a blocker lowering pass"
 te_m="$("$DIR/evals/task-eval.sh" run --goal 2>&1)"; te_cm=$?
 { [ "$te_cm" = 2 ] && printf '%s' "$te_m" | grep -q 'needs a value'; } \
   && ok "task-eval: a flag without its value is a usage error (exit 2), not a crash" \
