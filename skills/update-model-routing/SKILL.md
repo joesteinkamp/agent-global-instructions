@@ -1,6 +1,6 @@
 ---
 name: update-model-routing
-description: "Regenerate this machine's model-routing data — probe which models each CLI can actually reach, price them, research their tier, and refresh the vendor-by-task table — showing the diff for approval before anything is kept"
+description: "Refresh model routing: `reach` probes which models this machine's CLIs can call; `strengths` re-reads the public boards and ranks every model per kind of work (architecture, frontend, build, review, product/graphic/motion design, research, writing, mechanical) behind an HTML review page; bare runs both. Nothing is kept until approved"
 ---
 
 Today: run `date +%Y-%m-%d`
@@ -9,7 +9,17 @@ Installed CLIs: run `cat "$HOME/.ai/clis" 2>/dev/null || command -v codex agy cl
 Local models: run `cat "$HOME/.ai/local-models" 2>/dev/null || echo "none registered"`
 Pool plans and lockouts: run `cat "$HOME/.ai/pools" 2>/dev/null || echo "none recorded"`
 
-Regenerate **this machine's** routing data in `~/.ai/model-routing.md`. Use any focus supplied in the user request.
+Two modes. Use any focus supplied in the user request; `reach` or `strengths`
+picks one mode, and a bare run does **strengths, then reach**.
+
+- **`reach`** (this machine only, cheap): steps 1–11 below. Regenerate **this machine's** routing data in `~/.ai/model-routing.md`
+  and `~/.ai/model-catalog.json`: which models each CLI here can call, with what
+  flags, at what price. Overall tiers and flagships come from
+  `~/.ai/routing/strengths.json` (the `strengths` mode's output), so steps 6–7
+  only carry them over and add any model the strengths data lacks.
+- **`strengths`** (shared by every machine): the *Strengths* section at the end.
+  Re-read the boards for every kind of work, rank the models, render the review
+  page, and on approval open a pull request to the harness.
 
 The file has two kinds of section. Everything **outside** the
 `<!-- generated:begin … -->` / `<!-- generated:end -->` markers is the stable
@@ -68,7 +78,7 @@ account only.
    OpenRouter id (`anthropic/…`, `openai/…`, `google/…`, `x-ai/…`). Convert
    per-token prices to $/Mtok in/out. A model with no match gets `—`, never a
    price from a blog. For `grok` and `agy`, add the billing pool it draws on.
-6. **Tier by evidence, via web search.** For each reachable base model, find a
+6. **Tier by evidence** (reach mode: take each model's overall `tier` and `flagship` from `~/.ai/routing/strengths.json` by name; research only a model it lacks, and say so in the report)**, via web search.** For each reachable base model, find a
    current capability signal: independent boards first (Artificial Analysis,
    vals.ai, tbench.ai, LMArena, SWE-bench), vendor numbers only when nothing
    independent exists. Place it in T1/T2/T3 by the stable section's
@@ -91,7 +101,7 @@ account only.
    by model family to parallel subagents, **unnamed**, since this step waits on
    what they return and a named subagent becomes a teammate (which reports
    idle, not output) wherever agent teams are enabled.
-7. **Vendor by task, with evidence that's current.** For each of the seven
+7. **Vendor by task, with evidence that's current** (reach mode: write each category's primary and fallback from `model-pick <kind>` on this machine instead of new research)**.** For each of the seven
    categories (hard coding & refactoring, code review & refutation, deep
    research & synthesis, planning & architecture, UI/frontend, quick mechanical
    edits & cheap fan-out, long-context analysis), research the latest results
@@ -142,6 +152,7 @@ account only.
    every field). **Build it from the markdown block you just wrote, not from
    fresh research**, so the two can't disagree:
    - `schemaVersion` 1; `generatedAt` today as `YYYY-MM-DD`.
+   - Each model gets `id`, its canonical id from `~/.ai/routing/strengths.json` (matched by name), so `model-pick` joins reach to strengths without relying on the name. Omit it for a model strengths doesn't have.
    - `accounts`: one `{cli, note}` per CLI's account note in `## This machine`.
      `cli` is `claude`, `codex`, `grok` (Grok Build; an older install's Cursor CLI is `agent`), `agy` or `lm`. Local models
      stay in `~/.ai/model-routing.local.md`, not in `models`, so add them only as
@@ -210,3 +221,49 @@ account only.
    method itself looks wrong (a flag changed, a gotcha is missing), say so and
    propose the repo edit to `MODEL-ROUTING.md`, since that part changes only
    through the repo.
+
+## Strengths
+
+Shared data: the same file serves every machine, so it's researched once and
+travels by pull request. Read `MODEL-ROUTING.md`'s *Kinds of work* and *Tiers*
+first: they define the kinds, the demands, the evidence order and the median-board rule this applies.
+
+S1. **Snapshot.** Find the harness checkout (`cd -P` into this skill's directory,
+   then `../..`). Copy `routing/strengths.json` to
+   `~/.ai-context/model-strengths-<today>/current.json`. Write nothing in the checkout yet.
+S2. **Research each kind's boards.** The `boards` list of each kind in
+   strengths.json names them, and the `boards` map carries their URLs. Fan out to three parallel
+   unnamed subagents: code kinds, design kinds, general kinds. Each returns, per
+   kind, every model the boards rank with its rank and score per board and the
+   retrieval date, read from the board itself (never a mirror or blog). Include
+   models no CLI here reaches (app-only, API-only): strengths covers every model.
+   Look for boards newer than the list; add one only if it is maintained and
+   independent, and say why. Where a kind has no board, keep it `unmeasured` and
+   carry the current (installer's) order forward.
+   **Cross-checks, never counted:** a site that repackages another board's votes
+   would count them twice in the median. Read these only to spot a stale or
+   misread board: modelgrep.com (re-sorts DesignArena's website Elo, API models
+   only), benchlm.ai (aggregates Artificial Analysis, Vals and lab-reported
+   results), ui-bench.dev (one AI judge, stale since the Opus 4.8 era; its
+   "would a design lead ship this?" rubric suits a bake-off instead).
+S3. **Build the proposal** as `~/.ai-context/model-strengths-<today>/proposed.json`:
+   new models get canonical ids (`<family-ish>-<line>-<version>`, lowercase,
+   carrying the version), `series` and `version`; tiers per kind by the median board; rank groups
+   for genuine ties; `why` per model citing board, score and date; `proxyNote`
+   for proxy kinds. Never invent a score, a date or a version.
+S4. **Validate:** `contracts/check-routing.sh proposed.json routing/observations.json`
+   until it exits 0. Stale observations (a newer version now exists) are expected,
+   not errors.
+S5. **Render the review page:** `lib/render-routing-review.sh current.json proposed.json
+   routing/observations.json ~/.ai-context/model-strengths-<today>/review.html`. It
+   shows moves per kind, evidence per row, every board-vs-observation
+   contradiction and stale observation, and unmeasured kinds. When someone is
+   there, serve it as the global instructions describe for previews and give the
+   link; on an unattended run, give the path only. Summarise in chat: what moved
+   and why, every contradiction, every stale observation, and what the installer
+   must order.
+S6. **Ask.** On approval (including any edits the maintainer makes in chat), copy
+   the proposal into a worktree on a new branch as `routing/strengths.json`,
+   commit it, and open a pull request; the approval covers that pull request. On
+   rejection, delete the context dir's proposal and stop. Observations are never
+   added here: propose them separately, per `MODEL-ROUTING.md`.

@@ -37,9 +37,9 @@ so the log reads as the project's decision history, not just a list of diffs.
     - `verdict.json` schema v1 and `evals/check-verdict.sh`, with 11 honesty
       rules and 23 fixtures. A contract-invalid verdict exits 2 as `invalid`.
     - Wiring:
-      - `template.md` gets "Design work ships with its eval run" (BEH-48).
+      - `template.md` gets "Design work ships with its eval run" (BEH-53).
       - `/verify` runs the eval, and no run or a `blocked` verdict means
-        unverified (BEH-49).
+        unverified (BEH-54).
       - `/critique`, `/handoff` and `/figma-parity` reuse a fresh run.
       - The `quality-nudge` hook counts a passing, graded run of this tree as
         evidence.
@@ -85,6 +85,43 @@ so the log reads as the project's decision history, not just a list of diffs.
     - For work authored by Claude, agy is the only tier-1 grader from another
       family.
     - agy sessions have only the rule and `/verify`, no Stop hook.
+- **Model routing by kind of work (2026-12-18, Claude).**
+  The ask: Joe kept ending up on a model that wasn't the best for the job.
+  Design (Astra 6.3 beats Opus 5.5 at product design), architecture versus
+  frontend planning, and image or video work each need a different model, on
+  any computer.
+  - **What changed:** Models are now ranked per kind of work across 10 kinds,
+    with an ordered list inside each tier. The shared data is
+    `routing/strengths.json` plus version-exact `routing/observations.json`.
+    `model-pick` makes the pick, and `hooks/model-health.sh` checks at session
+    start what this machine can reach. There are validators, a review-page
+    renderer, and goldens G1–G29, each tested against its guard removed
+    (G21–G29 came from a verify pass that caught an observation demoting the
+    model it promoted). BEH-29 and BEH-34 were rewritten and BEH-49–52 added;
+    BEH-48 was left for PR #100.
+  - **Why this approach:** Per-kind tiers come from the median of third-party
+    boards, Joe's observations override the boards per exact version, and the
+    health check is a zero-quota probe. A logged-out CLI stops the run only
+    when no other route reaches the model. bash 3.2 and jq only.
+  - **Considered and rejected:** one tier per model (it blurs design against
+    code); family-level observations ("Opus beats Astra" stops being true
+    between versions); ranking by pool health before strength (it routed to
+    weaker models); a full install step for the probe.
+- **Gate: never print a file not confirmed secret-free (2026-12-17, Claude).**
+  The problem: on 2026-12-14, looking for Antigravity's MCP server list, an
+  agent ran `cat ~/.gemini/antigravity-cli/mcp*.json`. The glob matched only the
+  OAuth token file, so live Robinhood and Notion tokens went into a transcript
+  and had to be rotated.
+  - **What changed:** a new line in Gates (template and both examples): expand
+    a glob before reading through it, and for any auth/token/oauth/credential/
+    secret/key path print structure only (`jq 'keys'`, `<cli> mcp list`).
+    BEH-48 anchors it in `evals/behaviours.md`.
+  - **Why this approach:** Gates is the one section every profile renders and
+    every delegate inherits, so the rule reaches sub-agents and other vendors'
+    CLIs, not just the session that made the mistake.
+  - **Rejected:** a hook that blocks `cat` on matching paths. Hooks differ per
+    host and would miss `jq .`, `head` or an editor read; the rule targets the
+    habit, and the eval catches it if a later edit drops it.
 - **Swarms: a portable backlog that workers claim (2026-12-04, Claude, #87).**
   The ask: update the instructions to better drive agent swarms, meaning long
   unattended runs where agents organize themselves, kept lean, Claude Code
@@ -1440,6 +1477,19 @@ so the log reads as the project's decision history, not just a list of diffs.
   bullet convention, same meaning.
 
 ### Fixed
+- **quality-nudge stays fast with thousands of new files (2026-12-17, Claude).**
+  The problem: the turn-end hook started several processes per untracked file,
+  so a large uncommitted batch could hold a turn for minutes.
+  - **What changed:** path matching uses bash builtins; line counts and
+    checksums run in batches through `xargs`. Above `QUALITY_MAX_UNTRACKED`
+    (500) untracked code files it doesn't read them. It fingerprints names,
+    sizes and mtimes instead and still treats the batch as material. The
+    Claude Code wiring gets a 30s timeout, matching Codex. New test covers both
+    sides of the cap.
+  - **Why this approach:** the nudge is advisory, so an exact line count on a
+    huge batch isn't worth a stalled turn; any batch that big is material anyway.
+  - **Rejected:** skipping untracked files entirely, which would hide new
+    code from the nudge.
 - **Delegate launches and the worktree reaper work on stock macOS
   (2026-10-11, Claude).** The ask: `/update-model-routing` probes failed on
   Joe's Mac with `timeout: command not found`. What changed: a new

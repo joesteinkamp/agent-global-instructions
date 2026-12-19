@@ -419,6 +419,23 @@ if [ -f "$HOME/.local/bin/lm" ] && grep -q 'agent-global-instructions' "$HOME/.l
   pv_delete "$HOME/.local/bin/lm" uninstall lm shim \
     && [ "$PV_ACTION" = removed ] && echo "  removed $HOME/.local/bin/lm (local-model shim)"
 fi
+# The model-pick resolver and its shared routing data. The user's own
+# ~/.ai/routing/*.local.json overrides are left in place.
+if [ -f "$HOME/.local/bin/model-pick" ] && grep -q 'agent-global-instructions' "$HOME/.local/bin/model-pick" 2>/dev/null; then
+  pv_delete "$HOME/.local/bin/model-pick" uninstall model-pick shim \
+    && [ "$PV_ACTION" = removed ] && echo "  removed $HOME/.local/bin/model-pick (model routing resolver)"
+fi
+for rf in strengths.json observations.json; do
+  if [ -f "$HOME/.ai/routing/$rf" ]; then
+    pv_delete "$HOME/.ai/routing/$rf" uninstall "routing/$rf" routing \
+      && [ "$PV_ACTION" = removed ] && echo "  removed $HOME/.ai/routing/$rf"
+  fi
+done
+rmdir "$HOME/.ai/routing" 2>/dev/null || true
+if [ -f "$HOME/.ai/model-health.sh" ] && grep -q 'Model health' "$HOME/.ai/model-health.sh" 2>/dev/null; then
+  pv_delete "$HOME/.ai/model-health.sh" uninstall hooks/model-health.sh health-cli \
+    && [ "$PV_ACTION" = removed ] && echo "  removed $HOME/.ai/model-health.sh (model health CLI)"
+fi
 # And the swarm backlog shim, marker-checked the same way.
 if [ -f "$HOME/.local/bin/swarm" ] && grep -q 'agent-global-instructions' "$HOME/.local/bin/swarm" 2>/dev/null; then
   pv_delete "$HOME/.local/bin/swarm" uninstall swarm shim \

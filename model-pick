@@ -1,0 +1,257 @@
+#!/usr/bin/env bash
+# model-pick — choose the model for a kind of work on THIS machine, right now.
+# Part of agent-global-instructions (MODEL-ROUTING.md, "Choosing a model").
+#
+#   model-pick <kind> [--tier T1|T2|T3] [--demand <d>]... [--refute <author-family>]
+#                     [--fanout] [--json]
+#
+# Reads, never calls a model:
+#   ~/.ai/routing/strengths.json      shared per-kind rankings (from the repo)
+#   ~/.ai/routing/observations.json   the maintainer's version-exact judgments (from the repo)
+#   ~/.ai/routing/*.local.json        this user's overrides (never in a checkout)
+#   ~/.ai/model-catalog.json          which CLI reaches which model here (/update-model-routing reach)
+#   ~/.ai/model-health.json           logins, quota, display, plan denials (model-health.sh, 24 h cache)
+#   ~/.ai/pools                       plans and durable lockouts
+#   $APPS / my-context.env            apps signed in on this machine (comma list)
+# Refreshes the health cache first when it is older than 24 h (unless AIGI_NO_PROBE=1).
+#
+# Exit: 0 pick · 3 a login would fix it (no fallback) · 4 nothing feasible · 2 usage/data error.
+set -u
+
+AI_DIR="${AIGI_AI_DIR:-$HOME/.ai}"
+RDIR="${AIGI_ROUTING_DIR:-$AI_DIR/routing}"
+KINDS="architecture frontend build review product-design graphic-design motion-design research writing mechanical"
+DEMANDS="long-context reasoning-high fabrication-low"
+
+usage() {
+  sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//' >&2
+  echo "kinds: $KINDS" >&2
+  echo "demands: $DEMANDS" >&2
+  exit 2
+}
+die() { echo "model-pick: $*" >&2; exit 2; }
+
+command -v jq >/dev/null 2>&1 || die "jq is required"
+
+kind="" tier="" refute="" fanout=false json=false demands=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h|--help) usage;;
+    --tier) [ $# -ge 2 ] || usage; tier="$2"; shift 2;;
+    --demand) [ $# -ge 2 ] || usage; demands+=("$2"); shift 2;;
+    --refute) [ $# -ge 2 ] || usage; refute="$2"; shift 2;;
+    --fanout) fanout=true; shift;;
+    --json) json=true; shift;;
+    -*) usage;;
+    *) [ -z "$kind" ] || usage; kind="$1"; shift;;
+  esac
+done
+[ -n "$kind" ] || usage
+case " $KINDS " in *" $kind "*) ;; *) die "unknown kind '$kind' (kinds: $KINDS)";; esac
+case "$tier" in ""|T1|T2|T3) ;; *) die "--tier takes T1, T2 or T3";; esac
+for d in ${demands[@]+"${demands[@]}"}; do
+  case " $DEMANDS " in *" $d "*) ;; *) die "unknown demand '$d' (demands: $DEMANDS)";; esac
+done
+
+[ -f "$RDIR/strengths.json" ] || die "no $RDIR/strengths.json — run ./customize.sh --global from the harness checkout"
+
+# Health: refresh when missing or older than 24 h, unless probes are off.
+hf="$AI_DIR/model-health.json"
+health_script="${AIGI_MODEL_HEALTH:-$AI_DIR/model-health.sh}"
+now="$(date +%s)"
+if [ "${AIGI_NO_PROBE:-0}" != 1 ] && [ -x "$health_script" ]; then
+  age=999999
+  if [ -f "$hf" ]; then
+    checked="$(jq -r '.checkedAtEpoch // 0' "$hf" 2>/dev/null || echo 0)"
+    age=$(( now - ${checked:-0} ))
+  fi
+  [ "$age" -ge 86400 ] && "$health_script" --refresh --quiet >/dev/null 2>&1 </dev/null
+fi
+
+readj() { if [ -f "$1" ] && jq -e . "$1" >/dev/null 2>&1; then cat "$1"; else printf '%s' "$2"; fi; }
+S="$(readj "$RDIR/strengths.json" '{}')"
+O="$(readj "$RDIR/observations.json" '{"entries":[]}')"
+OL="$(readj "$RDIR/observations.local.json" '{"entries":[]}')"
+UL="$(readj "$RDIR/unmeasured.local.json" '{}')"
+C="$(readj "$AI_DIR/model-catalog.json" '{"models":[]}')"
+H="$(readj "$hf" '{}')"
+# ~/.ai/pools: cli|plan|status|until|note
+P="$( { [ -f "$AI_DIR/pools" ] && cat "$AI_DIR/pools"; } 2>/dev/null | jq -R -s '
+  split("\n") | map(select(length>0) | split("|") | {cli:(.[0]|gsub("^\\s+|\\s+$";"")), plan:((.[1]//"unknown")|ascii_downcase|gsub("\\s";"")),
+    status:((.[2]//"ok")|ascii_downcase|gsub("\\s";"")), until:((.[3]//"")|gsub("\\s";""))})' 2>/dev/null || echo '[]')"
+apps="${APPS:-}"
+if [ -z "$apps" ]; then
+  for envf in "$AI_DIR/install-state/layers/my-context.env" "$HOME/.config/agent-global-instructions/my-context.env"; do
+    [ -f "$envf" ] || continue
+    apps="$(sed -n 's/^APPS=["'"'"']\{0,1\}\([^"'"'"']*\).*/\1/p' "$envf" | tail -1)"; break
+  done
+fi
+# Fix 8: say so when this machine has no catalog yet, instead of "no CLI here reaches it" for everything.
+nocat=0; [ -f "$AI_DIR/model-catalog.json" ] || nocat=1
+today="$(date +%Y-%m-%d)"
+dj="$(printf '%s\n' ${demands[@]+"${demands[@]}"} | jq -R -s 'split("\n")|map(select(length>0))')"
+
+# The jq program lives in a variable: bash 3.2 can't parse a heredoc with quotes
+# and parentheses inside "$( )".
+IFS= read -r -d '' JQPROG <<'JQ' || true
+$S.models as $M | ($S.kinds[$kind] // {}) as $K |
+def tn: {"T1":1,"T2":2,"T3":3}[.] // 9;
+def tname: "T\(.)";
+def ver: tostring | split(".") | map(tonumber? // 0);
+def price($m): if ($m.priceIn == null or $m.priceOut == null) then 1e9 else ($m.priceIn + $m.priceOut) end;
+
+# An observation is stale when either model is gone, or strengths holds a newer version in its series.
+def newer_exists($id):
+  ($M[$id]) as $m | if $m == null then true
+  else [$M | to_entries[] | select(.value.series == $m.series and (.value.version|ver) > ($m.version|ver))] | length > 0 end;
+def stale($e): newer_exists($e.better) or newer_exists($e.worse);
+
+(($OL.suppress // []) ) as $suppress
+| ( (if $ignore == "1" then [] else ($O.entries // []) end) + ($OL.entries // []) )
+  | map(select(.kind == $kind and ((.by // "") as $b | ($suppress | index($b)) | not))) as $obs
+| ($obs | map(select(stale(.) | not))) as $active
+
+# Ranked list for the kind: [{id, tier, group}] in order. An installer order for an
+# unmeasured kind (unmeasured.local.json) replaces the shared one.
+| ((if ($K.evidence == "unmeasured") and ($UL[$kind] != null) then $UL[$kind] else $K.tiers end) // {}) as $tiers
+| [ ["T1","T2","T3"][] as $t | ($tiers[$t] // []) | to_entries[] | .key as $g | .value
+    | sort_by(price($M[.])) [] | {id: ., tier: ($t|tn), group: $g} ] as $rated0
+
+# Apply active observations: put `better` directly above `worse`, promoting its tier, never demoting.
+| def apply_obs:
+    reduce $active[] as $e (.;
+    (map(.id) | index($e.worse)) as $wi
+    | (map(.id) | index($e.better)) as $bi
+    | if $wi == null then .
+      elif ($bi != null and $bi < $wi) then .
+      elif ((($M[$e.better].outputs // ["text"]) | index($K.requiredOutput // "text")) | not) then .
+      else (.[$wi]) as $w
+      | (map(select(.id == $e.better)) | first) as $b
+      | (map(select(.id != $e.better))) as $rest
+      | ($rest | map(.id) | index($e.worse)) as $wj
+      | ({id: $e.better, tier: ([($b.tier // 9), $w.tier] | min), group: $w.group, observed: true}) as $nb
+      | $rest[:$wj] + [$nb] + $rest[$wj:]
+      end);
+  (reduce range(0; ($active | length) + 1) as $_ ($rated0; apply_obs)) as $rated
+
+# Unrated models join at their overall tier, after the rated ones, if they can produce the kind's output.
+| ($rated | map(.id)) as $ratedIds
+| ( [ $M | to_entries[] | select((.key as $k | $ratedIds | index($k)) | not)
+      | select((.value.outputs // ["text"]) | index($K.requiredOutput // "text"))
+      | {id: .key, tier: (.value.tier|tn), group: 999, unrated: true, p: price(.value)} ]
+    | sort_by(.p) | map(del(.p)) ) as $unrated
+| ([ (1,2,3) as $t | ($rated[] | select(.tier == $t)), ($unrated[] | select(.tier == $t)) ]) as $ordered
+
+# Demands: every one must be met.
+| ($ordered | map(select(. as $c | all($demands[]; . as $d | ($M[$c.id].demands // []) | index($d))))) as $cands
+| if ($cands | length) == 0 and ($demands | length) > 0 then
+    {verdict: "none", exit: 4, kind: $kind, reasons: ["no model in \($kind) meets: \($demands | join(", "))"]}
+  else
+
+# Reach on this machine.
+  ($apps | split(",") | map(gsub("\\s";"")) | map(select(length>0))) as $myApps
+| ($H.display // false) as $display
+| def pool($cli): ($P | map(select(.cli == $cli)) | first) // {plan: "unknown", status: "ok", until: ""};
+  def locked($cli): pool($cli) as $p | ($p.status == "locked") and ($p.until == "" or $p.until >= $today);
+  def agypool($slug): if ($slug | test("^(claude|gpt)")) then "claude-gpt" else "gemini" end;
+  def denied($cli; $slug; $id): any(($H.denials // [])[]; .cli == $cli and (.model == $slug or .model == $id));
+  def catalog_model($id): ($C.models // []) | map(select(.id == $id or .name == $M[$id].name)) | first;
+  # Classify each reach of one candidate.
+  def reaches($id):
+    ($M[$id]) as $m
+    | (catalog_model($id)) as $cm
+    | [ (if $cm == null then {type: "none", ok: false, why: ((($C.unreachable // []) | map(select(.name == $m.name)) | first | .reason) // null | if . then "unreachable here: \(.)" else "no CLI here reaches it" end)} else empty end),
+        (($cm.reach // [])[] | . as $r | ($H.clis[$r.cli] // {status: "unknown"}) as $h
+          | if ($h.status == "missing") then {type: "cli", cli: $r.cli, ok: false, why: "\($r.cli) not installed"}
+            elif denied($r.cli; $r.model; $id) then {type: "cli", cli: $r.cli, ok: false, why: "\($r.cli) plan lacks it (cached refusal)"}
+            elif locked($r.cli) then {type: "cli", cli: $r.cli, ok: false, why: "\($r.cli) pool locked until \(pool($r.cli).until)"}
+            elif ($r.cli == "agy" and (($h.pools // {})[agypool($r.model)].remaining // 100) <= 0) then
+              {type: "cli", cli: $r.cli, ok: false, why: "agy \(agypool($r.model)) quota at 0% until \(($h.pools // {})[agypool($r.model)].resetsAt // "reset")"}
+            elif ($fanout and pool($r.cli).plan == "free") then {type: "cli", cli: $r.cli, ok: false, why: "\($r.cli) is a free pool, kept out of fan-out"}
+            elif ($h.status == "logged-out") then {type: "cli", cli: $r.cli, ok: false, loggedOut: true, fix: ($h.login // "\($r.cli) login"), why: "\($r.cli) logged out"}
+            else {type: "cli", cli: $r.cli, ok: true, model: $r.model, effortStyle: $r.effortStyle, efforts: ($r.efforts // []), command: $r.command} end),
+        # A CLI that normally reaches this model but is logged out, with no catalog row (never probed).
+        (($m.cliHints // [])[] as $c | select(($cm.reach // []) | map(.cli) | index($c) | not)
+          | ($H.clis[$c] // {}) as $h | select($h.status == "logged-out")
+          | select((denied($c; $id; $id) or locked($c) or ($fanout and pool($c).plan == "free")) | not)
+          | select(any(($C.unreachable // [])[]; .name == $m.name and ((.reason // "") | startswith($c + ":"))) | not)
+          | {type: "cli", cli: $c, ok: false, loggedOut: true, fix: ($h.login // "\($c) login"), why: "\($c) logged out (never probed)"}),
+        (if ($m.apiKeyEnv // null) != null and (($H.apiKeys // {})[$m.apiKeyEnv] == true)
+           then {type: "api", ok: true, env: $m.apiKeyEnv, model: $id} else empty end),
+        (($m.apps // [])[] as $a | select($myApps | index($a))
+          | {type: "app", app: $a, ok: false, why: "app-only (\($a))"}) ];
+
+  # Tier walk.
+  (if $refute != "" then 1
+   elif $tier != "" then ($tier|tn)
+   else ({"architecture":1,"frontend":1,"product-design":1,"build":2,"review":2,"research":2,
+          "writing":2,"graphic-design":2,"motion-design":2,"mechanical":3}[$kind] // 2) end) as $t0
+| ([ $t0 ] + [ range($t0 - 1; 0; -1) ] + [ range($t0 + 1; 4) ]) as $walk
+| ($cands | map(select($refute == "" or (($M[.id].family // "") | ascii_downcase) != ($refute | ascii_downcase)))) as $pool0
+| ($pool0 | map(. + {reach: reaches(.id)})) as $all
+| ([ $walk[] as $t | $all[] | select(.tier == $t) ]) as $walked
+| def firstdecisive:
+    [ $walked[] | select((.reach | any(.ok)) or (.reach | any(.loggedOut == true))) ] | first;
+  firstdecisive as $win
+| ($walked | map(select(.reach | any(.type == "app")))) as $appc
+| if $win == null then
+    {verdict: "none", exit: 4, kind: $kind,
+     reasons: ([ $walked[] | "\($M[.id].name): \((.reach | map(.why) | join("; ")) // "no reach on this machine" | if . == "" then "no reach on this machine" else . end)" ]
+               | if length == 0 then ["no candidates for \($kind)"] else . end
+               | if $nocat == "1" then ["no model catalog on this machine yet: run /update-model-routing (reach) so model-pick knows which CLI reaches which model"] + . else . end)}
+  elif ($win.reach | any(.ok) | not) then
+    ($win.reach | map(select(.loggedOut == true)) | first) as $lo
+    | {verdict: "login-needed", exit: 3, kind: $kind, model: $M[$win.id].name, cli: $lo.cli, fix: $lo.fix,
+       line: "\($kind) → STOP: \($M[$win.id].name) needs \($lo.cli), which is logged out. Run: \($lo.fix)"}
+  else
+    ($win.reach | map(select(.ok)) | first) as $r
+    | ($walked | to_entries | map(select(.value.id == $win.id)) | first | .key) as $wi
+    | ($walked[:$wi]) as $skippedC
+    | ($walked[$wi+1:] | map(select(.reach | any(.ok))) | .[:3]
+        | map({name: $M[.id].name, tier: (.tier|tname), via: ((.reach | map(select(.ok)) | first) | (.cli // "api"))})) as $fallbacks
+    | ($appc | map(select(.tier < $win.tier and $display)) | first) as $offer
+    | (($win.tier != $t0)) as $moved
+    | ($refute != "" and $win.tier > 1) as $degraded
+    | ([ (if (now - (($S.generatedAt // "1970-01-01") + "T00:00:00Z" | fromdateiso8601)) > 30*86400
+          then "routing data is \(((now - (($S.generatedAt) + "T00:00:00Z" | fromdateiso8601)) / 86400) | floor) days old: run /update-model-routing" else empty end),
+         (if $moved and $win.tier > $t0 then "no callable model at \($t0|tname); dropped to \($win.tier|tname)"
+          elif $moved then "no callable model at \($t0|tname); escalated to \($win.tier|tname)" else empty end),
+         (if $nocat == "1" then "no model catalog on this machine yet: run /update-model-routing (reach)" else empty end),
+         (if $degraded then "degraded refuter: no other-family T1 is callable here" else empty end),
+         (if $K.evidence == "proxy" then "proxy kind: \($K.proxyNote)" elif $K.evidence == "unmeasured" then "unmeasured kind: installer order" else empty end) ]) as $warn
+    | ($K.why[$win.id] // $M[$win.id].evidence // (if $win.unrated then "unrated in \($kind); overall \($win.tier|tname)" else "" end)) as $why
+    | ($skippedC | map("\($M[.id].name): \(.reach | map(.why) | join("; ") | if . == "" then "no reach here" else . end)")) as $skips
+    | {verdict: "pick", exit: 0, kind: $kind, tier: ($win.tier|tname),
+       pick: {id: $win.id, name: $M[$win.id].name, family: $M[$win.id].family, via: $r.type, cli: ($r.cli // null),
+              model: $r.model, effortStyle: ($r.effortStyle // null), efforts: ($r.efforts // []), command: ($r.command // null),
+              apiKeyEnv: ($r.env // null), observed: ($win.observed // false), unrated: ($win.unrated // false)},
+       degradedRefuter: $degraded, fallbacks: $fallbacks, skipped: $skips, warnings: $warn,
+       offer: (if $offer then {model: $M[$offer.id].name, tier: ($offer.tier|tname), app: ($offer.reach | map(select(.type == "app")) | first | .app)} else null end),
+       staleObservations: ($obs | map(select(stale(.))) | map("\(.better) > \(.worse)")),
+       line: ("\($kind) → \($M[$win.id].name) via \($r.cli // ("API (" + $r.env + ")")) (\($win.tier|tname)) — \($why)"
+              + (if ($skips | length) > 0 then "; skipped " + ($skips | join(", ")) else "" end)
+              + (if $offer then "; \($M[$offer.id].name) in the \($offer.reach | map(select(.type == "app")) | first | .app) app would be a tier higher" else "" end))}
+  end
+  end
+JQ
+result="$(jq -n \
+  --argjson S "$S" --argjson O "$O" --argjson OL "$OL" --argjson UL "$UL" \
+  --argjson C "$C" --argjson H "$H" --argjson P "$P" --argjson demands "$dj" \
+  --arg kind "$kind" --arg tier "$tier" --arg refute "$refute" --argjson fanout "$fanout" \
+  --arg apps "$apps" --arg today "$today" --argjson now "$now" \
+  --arg nocat "$nocat" --arg ignore "${AIGI_IGNORE_OBSERVATIONS:-0}" --arg ai "$AI_DIR" "$JQPROG"
+)" || die "could not evaluate routing data (run contracts/check-routing.sh)"
+
+code="$(printf '%s' "$result" | jq -r '.exit')"
+if [ "$json" = true ]; then
+  printf '%s\n' "$result"
+else
+  case "$code" in
+    0) printf '%s\n' "$result" | jq -r '.line, (.pick | if .command then "  run: \(.command)" else "  api: \(.model) with $\(.apiKeyEnv)" end),
+         (.warnings[] | "  note: \(.)"), (if .offer then "  offer: \(.offer.model) is \(.offer.tier) in the \(.offer.app) app; ask the user whether to run it there" else empty end),
+         (if (.fallbacks|length) > 0 then "  fallbacks: " + (.fallbacks | map("\(.name) via \(.via)") | join(", ")) else empty end)';;
+    3) printf '%s\n' "$result" | jq -r '.line' >&2;;
+    *) printf '%s\n' "$result" | jq -r '"model-pick: nothing feasible for \(.kind)", (.reasons[] | "  \(.)")' >&2;;
+  esac
+fi
+exit "$code"

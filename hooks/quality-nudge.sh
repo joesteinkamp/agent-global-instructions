@@ -13,6 +13,11 @@
 # no fresh verify report or design eval run (~/.ai-context/<repo>-evals/runs/). Improve guidance is included at
 # IMPROVE_MIN_FILES=8 or IMPROVE_MIN_LINES=200.
 #
+# A turn-end hook must stay fast in a tree with thousands of new files, so
+# nothing here starts a process per file, and above QUALITY_MAX_UNTRACKED=500
+# untracked code files their contents are not read: lines cover tracked changes
+# only and the fingerprint follows file names, sizes and mtimes.
+#
 # State dir: $AI_NUDGE_STATE (default ~/.ai-logs). One advisory per distinct
 # diff; `.nudge-skip-quality.<cwd-key>` suppresses and is consumed once.
 set -u
@@ -36,8 +41,9 @@ ui_re="${QUALITY_UI_RE:-\.(tsx?|jsx?|vue|svelte|astro|css|s[ac]ss|less|html?)$|(
 
 # Changed tracked + untracked paths. Newline-bearing filenames are rare and not
 # worth making this advisory hook complex enough to risk blocking a turn.
+untracked="$(git -C "$cwd" ls-files --others --exclude-standard 2>/dev/null)"
 changed="$( { git -C "$cwd" diff --name-only HEAD 2>/dev/null; \
-              git -C "$cwd" ls-files --others --exclude-standard 2>/dev/null; } | sort -u )"
+              printf '%s\n' "$untracked"; } | sed '/^$/d' | sort -u )"
 [ -z "$changed" ] && exit 0
 code_files="$(printf '%s\n' "$changed" | grep -Eiv "$exclude_re" || true)"
 [ -z "$code_files" ] && exit 0
@@ -46,20 +52,33 @@ files="$(printf '%s\n' "$code_files" | grep -c .)"
 # Count tracked diff lines only for non-excluded paths, then add untracked file
 # line counts. Binary numstat values are '-' and contribute zero lines.
 lines=0
+shopt -s nocasematch
 while IFS=$'\t' read -r add del path; do
   [ -n "$path" ] || continue
-  printf '%s\n' "$path" | grep -Eiq "$exclude_re" && continue
+  [[ $path =~ $exclude_re ]] && continue
   case "$add" in ''|-) add=0;; esac
   case "$del" in ''|-) del=0;; esac
   lines=$(( lines + add + del ))
 done < <(git -C "$cwd" diff --numstat HEAD 2>/dev/null)
-while IFS= read -r path; do
-  [ -n "$path" ] || continue
-  printf '%s\n' "$path" | grep -Eiq "$exclude_re" && continue
-  [ -f "$cwd/$path" ] || continue
-  n="$(wc -l < "$cwd/$path" 2>/dev/null | tr -d ' ')"; n="${n:-0}"
-  lines=$(( lines + n ))
-done < <(git -C "$cwd" ls-files --others --exclude-standard 2>/dev/null)
+shopt -u nocasematch
+
+untracked_code="$(printf '%s\n' "$untracked" | sed '/^$/d' | grep -Eiv "$exclude_re" || true)"
+max_untracked="${QUALITY_MAX_UNTRACKED:-500}"
+read_untracked=1
+[ "$(printf '%s\n' "$untracked_code" | grep -c .)" -gt "$max_untracked" ] && read_untracked=0
+
+# NUL-separated regular files among the untracked code paths, for xargs.
+untracked_regular() {
+  while IFS= read -r path; do
+    [ -n "$path" ] && [ -f "$cwd/$path" ] && printf '%s\0' "$cwd/$path"
+  done <<EOF
+$untracked_code
+EOF
+}
+if [ "$read_untracked" -eq 1 ]; then
+  n="$(untracked_regular | xargs -0 cat -- 2>/dev/null | wc -l | tr -d ' ')"
+  lines=$(( lines + ${n:-0} ))
+fi
 
 min_files="${QUALITY_MIN_FILES:-4}"
 min_lines="${QUALITY_MIN_LINES:-120}"
@@ -74,10 +93,12 @@ skip="$state_dir/.nudge-skip-quality.$key"
 # fingerprint even though it is absent from `git diff HEAD`.
 fp="$( {
   git -C "$cwd" diff HEAD 2>/dev/null
-  while IFS= read -r path; do
-    [ -f "$cwd/$path" ] || continue
-    printf '%s ' "$path"; cksum "$cwd/$path" 2>/dev/null || true
-  done < <(git -C "$cwd" ls-files --others --exclude-standard 2>/dev/null)
+  if [ "$read_untracked" -eq 1 ]; then
+    untracked_regular | xargs -0 cksum -- 2>/dev/null
+  else
+    # Size and mtime from one batched listing stand in for checksums.
+    untracked_regular | xargs -0 ls -ln -- 2>/dev/null
+  fi
 } | cksum | tr -d ' ')-${files}-${lines}"
 marker="$state_dir/.quality-nudge.$key"
 [ -f "$marker" ] && [ "$(cat "$marker" 2>/dev/null)" = "$fp" ] && exit 0
@@ -89,7 +110,8 @@ notes=""
 # a newer verify report does not already cover every changed UI file.
 ui_min_lines="${QUALITY_UI_MIN_LINES:-80}"
 ui_files="$(printf '%s\n' "$code_files" | grep -Ei "$ui_re" || true)"
-if [ -n "$ui_files" ] && [ "$lines" -ge "$ui_min_lines" ]; then
+# A batch too large to read counts as material without a line total.
+if [ -n "$ui_files" ] && { [ "$lines" -ge "$ui_min_lines" ] || [ "$read_untracked" -eq 0 ]; }; then
   # /verify writes reports outside the tree, keyed by the main checkout's name
   # so every worktree of a repo shares one report dir (skills/verify/SKILL.md).
   common="$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
@@ -126,7 +148,9 @@ if [ "$files" -ge "$improve_files" ] || [ "$lines" -ge "$improve_lines" ]; then
   notes="${notes} An improvement review may be useful because the code diff is large."
 fi
 
-reason="Advisory only: material code change detected (${files} files, ${lines} lines).${notes} The Change Log approval gate may also apply: a draft entry should capture the decision behind the change — the original ask, why this approach, and what was rejected — not just the diff. Do not auto-run \$improve, and do not continue the turn because of this hook; mention only relevant optional follow-ups in the handoff. (Running \$verify on material work is the resident rule's call, not this hook's.)"
+counted="${lines} lines"
+[ "$read_untracked" -eq 0 ] && counted="${lines} tracked lines; new files too many to read"
+reason="Advisory only: material code change detected (${files} files, ${counted}).${notes} The Change Log approval gate may also apply: a draft entry should capture the decision behind the change — the original ask, why this approach, and what was rejected — not just the diff. Do not auto-run \$improve, and do not continue the turn because of this hook; mention only relevant optional follow-ups in the handoff. (Running \$verify on material work is the resident rule's call, not this hook's.)"
 
 # Claude and Codex accept the common non-blocking Stop output shape. Cursor's stop
 # hook injects via followup_message; install-hooks.sh wires loop_limit:1 and we
