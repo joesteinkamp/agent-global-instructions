@@ -80,6 +80,16 @@ try {
         try {
           await page.goto(base + route.path, { waitUntil: 'load', timeout: 30000 });
           await page.waitForTimeout(cfg.settleMs ?? 300);
+          // Scroll through once so lazy-loaded and scroll-revealed content renders before a
+          // full-page shot; otherwise the shot shows blank sections a real visitor never sees.
+          if (cfg.fullPage !== false) {
+            await page.evaluate(async () => {
+              const step = Math.max(200, Math.floor(innerHeight * 0.8));
+              for (let y = 0; y < document.documentElement.scrollHeight; y += step) { scrollTo(0, y); await new Promise((r) => setTimeout(r, 80)); }
+              scrollTo(0, 0);
+            });
+            await page.waitForTimeout(cfg.settleMs ?? 300);
+          }
           if (st !== 'default') {
             if (!states[st]) throw new Error(`state "${st}" is not defined in the config's states`);
             await runSteps(page, states[st]);
@@ -102,7 +112,11 @@ try {
             const walk = (root) => {
               for (const el of root.querySelectorAll('*')) {
                 const s = getComputedStyle(el);
-                const tr = s.transitionDuration.split(',').some((d) => parseFloat(d) > 0.01) && s.transitionProperty !== 'none';
+                // Only movement counts: a color or opacity fade isn't motion (WCAG 2.3.3).
+                const props = s.transitionProperty.split(',').map((x) => x.trim());
+                const durs = s.transitionDuration.split(',').map((d) => parseFloat(d));
+                const MOVES = /^(all|transform|translate|rotate|scale|top|left|right|bottom|inset|margin|padding|width|height|max-height|offset|scroll)/;
+                const tr = props.some((p, i) => MOVES.test(p) && (durs[i % durs.length] || 0) > 0.01);
                 const an = s.animationName !== 'none' && s.animationDuration.split(',').some((d) => parseFloat(d) > 0.01) && s.animationPlayState !== 'paused';
                 if (tr || an) out.push((el.id ? '#' + el.id : el.localName) + (an ? ' (animation)' : ' (transition)'));
                 if (el.shadowRoot) walk(el.shadowRoot);

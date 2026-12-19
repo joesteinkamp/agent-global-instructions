@@ -12,7 +12,8 @@
 //   G-02 accessibility-floor    no serious/critical axe violation on a touched route
 //   G-03 console-clean          no console error or uncaught exception
 //   G-04 first-party-requests   no 4xx/5xx or failed request to the app's origin
-//   G-05 reduced-motion         nothing still animates under prefers-reduced-motion
+//   G-05 reduced-motion         nothing still moves under prefers-reduced-motion (motion
+//                               transitions and running animations; color fades don't count)
 //   G-06 no-horizontal-overflow no page wider than the viewport on a touched route
 //   G-07 undeclared-regression  untouched routes changed by under the threshold
 //   G-08 token-drift            (warn) computed values on the DESIGN.json scale: not built in v1

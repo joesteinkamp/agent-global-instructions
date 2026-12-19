@@ -8,3 +8,6 @@ main { max-width:720px; margin:0 auto; padding:24px 20px; }
 .btn { display:inline-block; padding:10px 16px; border-radius:6px; background:var(--accent); color:#fff; text-decoration:none; transition:background .2s; }
 .btn:hover { background:#084a8c; }
 @media (prefers-reduced-motion: reduce) { .btn { transition:none; } }
+
+header a { transition: color .2s; }
+header a:hover { color: #084a8c; }
