@@ -1,6 +1,6 @@
 # Plan — task evals, starting with design work
 
-Status: **Round 1 answered and the rival draft folded in (2026-12-19). Two divergences go to Joe in round 2.**
+Status: **Plan settled (rounds 1–2, 2026-12-19). Building phase 1.**
 
 ## Decisions (Joe, /grill-me round 1, 2026-12-19)
 
@@ -10,6 +10,8 @@ Status: **Round 1 answered and the rival draft folded in (2026-12-19). Two diver
 | 2 | Enforcement | A template rule, plus `/verify` failing with no manifest, plus an advisory Stop-hook nudge. No hard block |
 | 3 | Baselines | "Before" is captured from the default branch in a temp worktree; approved baselines go in `~/.ai-context/<repo>-evals/`, never in git |
 | 4 | Grader | A cross-vendor model, advisory: scored and allowed to raise blockers, never averaged. Gates stay deterministic |
+| 5 | PR-time block (rival's proposal) | **No.** Keep round 1: no hard block anywhere. Known gap: agy sessions get only the rule and /verify |
+| 6 | Grader count | One cross-vendor grader by default; `--panel` adds a second vendor on demand |
 
 ## Problem
 
