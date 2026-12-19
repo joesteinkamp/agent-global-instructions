@@ -50,7 +50,9 @@ lives in the repo but is excluded from git (step 6). Fixes are suggestions, appl
   describes are the expected inventory. There is no design screenshot.
 
 ### 3. Get the build
-Drive it with `playwright-cli` (read `playwright-cli --help` first).
+If `~/.ai/task-eval receipt` prints `fresh: <run dir>`, start from that design eval's screenshots and
+gate results instead of re-capturing them, and cite the run dir. Measure computed values yourself either
+way: the eval records screenshots and gates, not values. Drive it with `playwright-cli` (read `playwright-cli --help` first).
 - **Breakpoints.** `DESIGN.json` `breakpoints`, else the Figma frame widths, else 390 / 768 / 1280. At
   each one, `resize` then `screenshot`, full page and the element the node maps to.
 - **Key elements.** The ones the node contains: containers, headings, body text, buttons, inputs, icons,

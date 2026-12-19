@@ -28,6 +28,10 @@ spec anywhere. The artifact lives in the repo but is excluded from git (step 10)
   get design context, get variable defs, get screenshot, get metadata. Connected and the node loads: the
   **Figma path**. Otherwise don't start an authentication flow on my behalf. Fall back to the URL or files
   path and name what was missing.
+- **Reuse a fresh design eval first.** In a repo, `~/.ai/task-eval receipt` prints `fresh: <run dir>` when
+  a design eval already covers the current tree: use its screenshots (`after/shots/`, before and diff
+  images included) and its gate results from `verdict.json` instead of capturing again, and cite the run
+  dir. Capture yourself only for what it doesn't cover (another URL, a state it didn't list).
 - **URL.** Drive it with `playwright-cli` (read `playwright-cli --help` first; serving gotchas are in
   `~/.ai/web-preview.md`). This is also the fallback when Figma isn't available.
 - **Files.** Read what was given. Screenshots show layout and copy, but not values, bindings or behavior,

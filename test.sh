@@ -452,6 +452,35 @@ echo "== evals (instruction regressions) =="
   && ok "evals/run.sh passes against the default render" \
   || bad "evals/run.sh passes against the default render"
 
+# ---- task evals (evals/task-eval.sh + evals/packs/) ------------------------------
+# The verdict contract: every valid fixture passes, every invalid one is rejected.
+# The browser goldens (evals/packs/design/goldens/run.sh) need Chromium, so they
+# run locally, not here.
+"$DIR/evals/check-verdict.sh" --fixtures >/dev/null 2>&1 \
+  && ok "task-eval: the verdict contract accepts its valid fixtures and rejects every invalid one" \
+  || bad "task-eval: the verdict contract accepts its valid fixtures and rejects every invalid one"
+te_help="$("$DIR/evals/task-eval.sh" --help 2>&1)"
+{ printf '%s' "$te_help" | grep -q 'task-eval run' && printf '%s' "$te_help" | grep -q 'task-eval receipt' \
+  && printf '%s' "$te_help" | grep -q 'task-eval example'; } \
+  && ok "task-eval: --help lists run, receipt and example" \
+  || bad "task-eval: --help lists run, receipt and example"
+te_ok=1
+for f in capture.mjs gates.mjs report.mjs canary.mjs grade.md config.example.json goldens/run.sh goldens/expected.json goldens/config.json; do
+  [ -f "$DIR/evals/packs/design/$f" ] || { te_ok=0; echo "    missing evals/packs/design/$f"; }
+done
+for f in config.example.json goldens/expected.json goldens/config.json goldens/config-blocked.json; do
+  jq -e . "$DIR/evals/packs/design/$f" >/dev/null 2>&1 || { te_ok=0; echo "    not valid JSON: evals/packs/design/$f"; }
+done
+[ "$te_ok" = 1 ] && ok "task-eval: the design pack has its runner, gates, grader prompt, example config and goldens" \
+  || bad "task-eval: the design pack has its runner, gates, grader prompt, example config and goldens"
+# The gate table in gates.mjs's header lists each id once, and every gate the code
+# emits is in that table (ids are stable and cited by verdicts and reports).
+te_doc="$(grep -oE '^//   G-[0-9]{2}' "$DIR/evals/packs/design/gates.mjs" | grep -oE 'G-[0-9]{2}' | sort)"
+te_code="$(grep -oE "gate\('G-[0-9]{2}'" "$DIR/evals/packs/design/gates.mjs" | grep -oE 'G-[0-9]{2}' | sort -u)"
+{ [ -n "$te_doc" ] && [ -z "$(printf '%s\n' "$te_doc" | uniq -d)" ] && [ "$te_doc" = "$te_code" ]; } \
+  && ok "task-eval: every design gate is documented once in gates.mjs and the table matches the code" \
+  || bad "task-eval: every design gate is documented once in gates.mjs and the table matches the code"
+
 # Every entry must carry an anchor and an origin, or the run reports a behaviour
 # it cannot actually check and a half-written entry passes as coverage.
 ev_bad=0
@@ -1290,6 +1319,16 @@ PYEOF
       bad "quality-nudge finds fresh verify evidence in ~/.ai-context, from any worktree"
     fi
     git -C "$QN" worktree remove --force "$QNW" >/dev/null 2>&1
+
+    # A design eval run (~/.ai/task-eval, under <repo>-evals/runs/) is the same evidence.
+    QNH2="$(mktemp -d)"; QNF3="$(mktemp -d)"; mkdir -p "$QNH2/.ai-context/$(basename "$QN")-evals/runs/r1"
+    touch "$QNH2/.ai-context/$(basename "$QN")-evals/runs/r1/verdict.json"
+    qeval="$(printf '{"cwd":"%s"}' "$QN" | HOME="$QNH2" AI_NUDGE_STATE="$QNF3" HOOK_PLATFORM=codex bash "$DIR/hooks/quality-nudge.sh" 2>/dev/null)"
+    if printf '%s' "$qeval" | jq -e '.continue==true and (.systemMessage|test("run /verify")|not)' >/dev/null 2>&1; then
+      ok "quality-nudge counts a fresh design eval run as UI evidence"
+    else
+      bad "quality-nudge counts a fresh design eval run as UI evidence"
+    fi
 
     QNC="$(mktemp -d)"; QNCS="$(mktemp -d)"
     ( cd "$QNC" && git init -q && git config user.email t@t.t && git config user.name t \

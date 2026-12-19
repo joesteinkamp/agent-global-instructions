@@ -31,6 +31,10 @@ up as a change or be committed by accident. Outside a git repo, use
 
 ### 1. Get the artifact, and say what you couldn't get
 Work from the thing itself, not a description of it. Find the work and the focus in the request.
+- **Reuse a fresh design eval first.** In a repo, `~/.ai/task-eval receipt` prints `fresh: <run dir>` when
+  a design eval already covers the current tree: use its screenshots (`after/shots/`, before and diff
+  images included) and its gate results from `verdict.json` instead of capturing again, and cite the run
+  dir. Capture yourself only for what it doesn't cover (another URL, a state it didn't list).
 - **URL or route.** Drive it with `playwright-cli`. Read `~/.ai/web-preview.md` first. Use a server that's
   already running. If nothing serves the route, you may serve existing build output statically
   (`python3 -m http.server PORT --bind 0.0.0.0 --directory dist`). Never run an install or a build in the

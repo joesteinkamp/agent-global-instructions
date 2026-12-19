@@ -201,6 +201,23 @@ for t in "${targets[@]}"; do
       echo "  antigravity: skill install not supported here; skipped — its hooks are wired by install-hooks.sh";;
   esac
 done
+# The task-eval CLI (evals/task-eval.sh) is linked once, not per tool: skills call
+# it at ~/.ai/task-eval. Same model as the skills: a symlink into this checkout, so
+# it's only really installed once it lands on main. A file there that isn't our
+# link is left alone.
+install_task_eval_cli() {
+  local src dest="$HOME/.ai/task-eval"
+  src="$DIR/evals/task-eval.sh"
+  [ -x "$src" ] || return 0
+  mkdir -p "$HOME/.ai"
+  if [ -e "$dest" ] && { [ ! -L "$dest" ] || ! readlink "$dest" | grep -q 'evals/task-eval\.sh$'; }; then
+    echo "  conflict: $dest exists and is not this repo's task-eval link — left untouched"; return 0
+  fi
+  [ "$(readlink "$dest" 2>/dev/null)" = "$src" ] && { echo "  ok ~/.ai/task-eval (up to date)"; return 0; }
+  ln -sfn "$src" "$dest" && echo "  linked ~/.ai/task-eval -> $src"
+}
+install_task_eval_cli
+
 # Run on its own (not under install.sh): report what the ledger did.
 pv_finish
 echo "Done. Type / in each tool to see the skills (Codex: use \$<name>)."

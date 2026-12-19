@@ -10,7 +10,7 @@
 #   QUALITY_MIN_LINES=120 changed code lines
 # UI guidance is included only when the diff is material, has at least
 # QUALITY_UI_MIN_LINES=80 changed code lines, touches UI/route-ish paths, and has
-# no fresh verify report. Improve guidance is included at
+# no fresh verify report or design eval run (~/.ai-context/<repo>-evals/runs/). Improve guidance is included at
 # IMPROVE_MIN_FILES=8 or IMPROVE_MIN_LINES=200.
 #
 # State dir: $AI_NUDGE_STATE (default ~/.ai-logs). One advisory per distinct
@@ -95,7 +95,8 @@ if [ -n "$ui_files" ] && [ "$lines" -ge "$ui_min_lines" ]; then
   common="$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
   if [ -n "$common" ]; then repo_name="$(basename "${common%/.git}")"; else repo_name="$(basename "$cwd")"; fi
   report=""
-  for r in "$HOME/.ai-context/$repo_name-verify"/*/report.html; do
+  # A design eval run (~/.ai/task-eval, which /verify runs) counts as the same evidence.
+  for r in "$HOME/.ai-context/$repo_name-verify"/*/report.html "$HOME/.ai-context/$repo_name-evals"/runs/*/verdict.json; do
     [ -e "$r" ] || continue
     if [ -z "$report" ] || [ "$r" -nt "$report" ]; then report="$r"; fi
   done
@@ -108,7 +109,7 @@ if [ -n "$ui_files" ] && [ "$lines" -ge "$ui_min_lines" ]; then
 $ui_files
 EOF
   fi
-  [ "$stale" -eq 1 ] && notes="${notes} Material UI/route files changed without newer verify evidence: per the resident rule, run /verify before handing this off."
+  [ "$stale" -eq 1 ] && notes="${notes} Material UI/route files changed without a newer design eval: per the resident rules, run /verify before handing this off (it runs ~/.ai/task-eval run)."
 fi
 
 improve_files="${IMPROVE_MIN_FILES:-8}"

@@ -24,6 +24,17 @@ plausible-looking "Keep findings brief" fails `BEH-04` and exits 1. That is the
 roadmap's stated done-condition for this phase, and it is exactly the regression
 the phase warns a concision edit would cause.
 
+## Task evals: the work, not just the instructions (2026-12-19)
+
+Everything above checks that a rule is still *written*. `evals/packs/` checks the
+*output* of a kind of task, starting with design: mechanical before/after
+screenshots, deterministic gates, a canary-checked cross-vendor grader, and
+goldens. Engine: `evals/task-eval.sh` (installed as `~/.ai/task-eval`). Contract:
+`verdict-v1.schema.json` + `check-verdict.sh`. Plan and decisions:
+`PLAN-task-evals.md`. This is also the first model-in-the-loop piece in the
+repo, and it follows the fork below: the live grader golden (`--live`) runs
+locally on the owner's quota, and CI checks only the contract.
+
 ## What is not built, and the fork
 
 **A rendered anchor proves a behaviour is *instructed*, not that it *happens*.**

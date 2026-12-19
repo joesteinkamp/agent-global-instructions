@@ -5,6 +5,7 @@
 #                      [--before default|none|<url>] [--goal "<text>"] [--out <dir>]
 #                      [--author anthropic|google|openai|xai] [--gates-only] [--panel]
 #   task-eval detect   # prints the pack the current diff calls for ("design"), or nothing
+#   task-eval example  [--pack design]   # prints a starter config for evals/<pack>.json
 #   task-eval receipt  [--pack design]   # exit 0 when a run covers the current tree
 #   task-eval baseline accept <run dir>  # promote a run's "after" capture to the approved baseline
 #
@@ -291,6 +292,7 @@ cmd_run() {
 case "${1:-}" in
   run) shift; cmd_run "$@" ;;
   detect) shift; cmd_detect "$@" ;;
+  example) shift; p="design"; [ "${1:-}" = "--pack" ] && p="$2"; cat "$PACKS/$p/config.example.json" || die "no example for pack $p" ;;
   receipt) shift; cmd_receipt "$@" ;;
   baseline) shift; cmd_baseline "$@" ;;
   -h|--help|"") sed -n '2,20p' "$SELF" | sed 's/^# \{0,1\}//' ;;
