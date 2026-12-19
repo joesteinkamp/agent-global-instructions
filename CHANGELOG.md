@@ -34,6 +34,21 @@ so the log reads as the project's decision history, not just a list of diffs.
     code); family-level observations ("Opus beats Astra" stops being true
     between versions); ranking by pool health before strength (it routed to
     weaker models); a full install step for the probe.
+- **Gate: never print a file not confirmed secret-free (2026-12-17, Claude).**
+  The problem: on 2026-12-14, looking for Antigravity's MCP server list, an
+  agent ran `cat ~/.gemini/antigravity-cli/mcp*.json`. The glob matched only the
+  OAuth token file, so live Robinhood and Notion tokens went into a transcript
+  and had to be rotated.
+  - **What changed:** a new line in Gates (template and both examples): expand
+    a glob before reading through it, and for any auth/token/oauth/credential/
+    secret/key path print structure only (`jq 'keys'`, `<cli> mcp list`).
+    BEH-48 anchors it in `evals/behaviours.md`.
+  - **Why this approach:** Gates is the one section every profile renders and
+    every delegate inherits, so the rule reaches sub-agents and other vendors'
+    CLIs, not just the session that made the mistake.
+  - **Rejected:** a hook that blocks `cat` on matching paths. Hooks differ per
+    host and would miss `jq .`, `head` or an editor read; the rule targets the
+    habit, and the eval catches it if a later edit drops it.
 - **Swarms: a portable backlog that workers claim (2026-12-04, Claude, #87).**
   The ask: update the instructions to better drive agent swarms, meaning long
   unattended runs where agents organize themselves, kept lean, Claude Code
@@ -1389,6 +1404,19 @@ so the log reads as the project's decision history, not just a list of diffs.
   bullet convention, same meaning.
 
 ### Fixed
+- **quality-nudge stays fast with thousands of new files (2026-12-17, Claude).**
+  The problem: the turn-end hook started several processes per untracked file,
+  so a large uncommitted batch could hold a turn for minutes.
+  - **What changed:** path matching uses bash builtins; line counts and
+    checksums run in batches through `xargs`. Above `QUALITY_MAX_UNTRACKED`
+    (500) untracked code files it doesn't read them. It fingerprints names,
+    sizes and mtimes instead and still treats the batch as material. The
+    Claude Code wiring gets a 30s timeout, matching Codex. New test covers both
+    sides of the cap.
+  - **Why this approach:** the nudge is advisory, so an exact line count on a
+    huge batch isn't worth a stalled turn; any batch that big is material anyway.
+  - **Rejected:** skipping untracked files entirely, which would hide new
+    code from the nudge.
 - **Delegate launches and the worktree reaper work on stock macOS
   (2026-10-11, Claude).** The ask: `/update-model-routing` probes failed on
   Joe's Mac with `timeout: command not found`. What changed: a new

@@ -1340,6 +1340,35 @@ PYEOF
       bad "quality-nudge honors and consumes its skip marker"
     fi
 
+    # A large batch of uncommitted files must not stall the turn: under the cap
+    # their lines are counted, over it their contents are left unread.
+    QB="$(mktemp -d)"; QBS="$(mktemp -d)"; QBO="$(mktemp -d)"
+    ( cd "$QB" && git init -q && git config user.email t@t.t && git config user.name t \
+      && printf 'base\n' > base.js && git add -A && git commit -qm init \
+      && mkdir src && for i in 1 2 3 4 5 6; do printf 'a\nb\n' > "src/f $i.js"; done ) >/dev/null 2>&1
+    qunder="$(printf '{"cwd":"%s"}' "$QB" | AI_NUDGE_STATE="$QBS" HOOK_PLATFORM=claude bash "$DIR/hooks/quality-nudge.sh" 2>/dev/null)"
+    qover="$(printf '{"cwd":"%s"}' "$QB" | QUALITY_MAX_UNTRACKED=5 AI_NUDGE_STATE="$QBO" HOOK_PLATFORM=claude bash "$DIR/hooks/quality-nudge.sh" 2>/dev/null)"
+    if printf '%s' "$qunder" | jq -e '.systemMessage|test("6 files, 12 lines")' >/dev/null 2>&1 \
+       && printf '%s' "$qover" | jq -e '.systemMessage|test("6 files, 0 tracked lines; new files too many to read.*run /verify")' >/dev/null 2>&1; then
+      ok "quality-nudge counts new files up to a cap and skips reading them above it"
+    else
+      bad "quality-nudge counts new files up to a cap and skips reading them above it"
+    fi
+    # Over the cap an unchanged batch stays quiet and an edit to it advises again.
+    qsame="$(printf '{"cwd":"%s"}' "$QB" | QUALITY_MAX_UNTRACKED=5 AI_NUDGE_STATE="$QBO" HOOK_PLATFORM=claude bash "$DIR/hooks/quality-nudge.sh" 2>/dev/null)"
+    printf 'changed\n' >> "$QB/src/f 1.js"
+    qedit="$(printf '{"cwd":"%s"}' "$QB" | QUALITY_MAX_UNTRACKED=5 AI_NUDGE_STATE="$QBO" HOOK_PLATFORM=claude bash "$DIR/hooks/quality-nudge.sh" 2>/dev/null)"
+    [ -z "$qsame" ] && [ -n "$qedit" ] \
+      && ok "quality-nudge notices an edit inside an over-cap batch" \
+      || bad "quality-nudge notices an edit inside an over-cap batch"
+    if jq -e '[.hooks.Stop[].hooks[] | select(.command|test("quality-nudge")) | .timeout] == [30]' \
+         "$SMOKE/.claude/settings.json" >/dev/null 2>&1; then
+      ok "claude quality-nudge declares a timeout"
+    else
+      bad "claude quality-nudge declares a timeout"
+    fi
+    rm -rf "$QB" "$QBS" "$QBO"
+
     rm -rf "$QN" "$QNS" "$QNF" "$QNF2" "$QNH" "$(dirname "$QNW")" "$QNC" "$QNCS" "$QS" "$QSS" "$QD" "$QDS" "$QA" "$QAS" "$QNK"
   fi
 

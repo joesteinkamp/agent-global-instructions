@@ -150,7 +150,7 @@ install_claude() {
     PermissionDenied: [ {matcher:"*", hooks:[{type:"command",command:$lg}]} ],
     PreCompact: [ {matcher:"manual|auto", hooks:[{type:"command",command:$pc}]} ],
     Stop: [
-      {hooks:[{type:"command",command:$qn}]},
+      {hooks:[{type:"command",command:$qn,timeout:30}]},
       {hooks:[{type:"command",command:$wr,timeout:60}]}
     ],
     SessionEnd: [
