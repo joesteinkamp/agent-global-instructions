@@ -50,6 +50,7 @@
           "verdict": { "enum": ["pass", "with-issues", "fail"] },
           "overallScore": { "type": ["number", "null"] },
           "imagesShown": { "type": "integer", "description": "images passed to the grader" },
+          "imagesVerified": { "type": "integer", "description": "images whose stamped code the grader read back correctly; below imagesShown means it skipped some, and a pass drops to with-issues" },
           "imagesTotal": { "type": "integer", "description": "images there were to pass (touched after shots + their diffs)" },
           "unsourcedFindings": { "type": "array", "description": "findings whose ref couldn't be tied to a screenshot, gate or file:line; kept, and a blocker here still rules out pass" },
           "findings": {

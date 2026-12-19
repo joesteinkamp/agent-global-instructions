@@ -71,8 +71,11 @@ One model from another family, by default. Routing by the author's family:
 | OpenAI / xAI | agy Gemini 4 Carbon high | claude Opus |
 
 Override with `TASK_EVAL_GRADER=cli:model` and `TASK_EVAL_PANEL`. The author's
-family comes from `--author`, `TASK_EVAL_AUTHOR`, or Claude Code's
-environment, normalised to anthropic/google/openai/xai. A grader whose *model*
+family comes from `--author`, `TASK_EVAL_AUTHOR`, or the host's environment
+markers (`CLAUDECODE` for Claude Code; `CODEX_THREAD_ID` / `CODEX_SESSION_ID` for
+codex). Markers are inherited, so codex launched from Claude Code carries both: only
+exactly one family's markers decide, and anything else needs `--author`. It is
+normalised to anthropic/google/openai/xai. A grader whose *model*
 is the author's family is skipped whatever CLI carries it. A failing grader
 falls through to the next one; when none succeeds, a passing run becomes
 `with-issues` with a `graderNote`. So does a pass graded only by a fallback
@@ -81,7 +84,9 @@ live golden by 23 points and raised no blocker when agy was out of quota). `--ga
 receipt.
 
 The grader gets copies of the touched routes' after and diff images (ids ending
-`~diff`) plus a canary, in its own directory, not the run dir. Gate details go in
+`~diff`) plus a canary, in its own directory, not the run dir. Every grader CLI runs with that
+directory as its working directory, and `DESIGN.md` is copied in, so nothing else in the
+repo (a golden's `expected.json`, the run's own verdict) is in easy reach. Gate details go in
 a fenced block marked as untrusted page data. It scores goal fit, hierarchy,
 system consistency, responsive behaviour and states, and lists findings with
 severity. Refs are normalised (an image path becomes its id), unsourced findings
@@ -112,7 +117,10 @@ Withheld-gates run (2026-12-18): good 90, bad 32, two blockers.
 ## Known gaps
 
 - G-08 token drift isn't built.
-- The canary proves the grader opened one image, not all of them.
+- Each image copy carries a random code in a strip above it (`stamp.mjs`), and the
+  grader must read every code back: `imagesVerified` counts the matches, and fewer
+  than `imagesShown` drops a pass to `with-issues`. A code proves the image was opened,
+  not that the grader studied the design in it.
 - Prompt injection is mitigated (fenced gate text, copied images, read-only tools),
   not isolated: graders still have read tools.
 - G-09 only sees the right viewport edge, not clipping inside an `overflow:hidden` card.

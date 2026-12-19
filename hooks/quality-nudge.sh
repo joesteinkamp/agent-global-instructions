@@ -31,8 +31,8 @@ git -C "$cwd" rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 0
 
 # Keep generated evidence and prose-only work from creating quality pressure.
 # A project can override this with QUALITY_EXCLUDE_RE.
-exclude_re="${QUALITY_EXCLUDE_RE:-(^|/)(docs?|documentation|audits?|artifacts?|verify|screenshots?|reports?)/|(^|/)(README|CHANGELOG|CONTRIBUTING|CODE_OF_CONDUCT|SECURITY)(\.[^/]*)?$|\.(md|markdown|mdown|rst|txt|png|jpe?g|gif|webp|pdf)$}"
-ui_re="${QUALITY_UI_RE:-\.(tsx?|jsx?|vue|svelte|astro|css|s[ac]ss|less|html?)$|(^|/)(components?|pages|routes|views|layouts|app|ui|styles?)/}"
+exclude_re="${QUALITY_EXCLUDE_RE:-(^|/)(docs?|documentation|audits?|artifacts?|verify|screenshots?|reports?|api)/|(^|/)(README|CHANGELOG|CONTRIBUTING|CODE_OF_CONDUCT|SECURITY)(\.[^/]*)?$|\.(md|markdown|mdown|rst|txt|png|jpe?g|gif|webp|pdf)$}"
+ui_re="${QUALITY_UI_RE:-\.(tsx?|jsx?|vue|svelte|astro|css|s[ac]ss|less|html?)$|(^|/)(components?|pages|routes|views|layouts|app|ui|styles?)/|(^|/)DESIGN\.json$}"
 
 # Changed tracked + untracked paths. Newline-bearing filenames are rare and not
 # worth making this advisory hook complex enough to risk blocking a turn.

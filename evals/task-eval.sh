@@ -30,7 +30,10 @@ ROOT="$(cd "$(dirname "$SELF")/.." && pwd)"
 PACKS="$ROOT/evals/packs"
 AXE_VERSION="4.10.2"
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/task-eval"
-UI_RE='\.(css|scss|sass|less|html|htm|vue|svelte|astro|jsx|tsx|mdx)$|(^|/)(components|pages|app|routes|views|layouts|styles|ui)/'
+# What counts as UI: the same two patterns (and overrides) as hooks/quality-nudge.sh,
+# so the hook and `task-eval detect` never disagree. test.sh pins them equal.
+ui_re="${QUALITY_UI_RE:-\.(tsx?|jsx?|vue|svelte|astro|css|s[ac]ss|less|html?)$|(^|/)(components?|pages|routes|views|layouts|app|ui|styles?)/|(^|/)DESIGN\.json$}"
+exclude_re="${QUALITY_EXCLUDE_RE:-(^|/)(docs?|documentation|audits?|artifacts?|verify|screenshots?|reports?|api)/|(^|/)(README|CHANGELOG|CONTRIBUTING|CODE_OF_CONDUCT|SECURITY)(\.[^/]*)?$|\.(md|markdown|mdown|rst|txt|png|jpe?g|gif|webp|pdf)$}"
 
 die() { echo "task-eval: $*" >&2; exit 2; }
 need() { [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value"; }
@@ -73,7 +76,7 @@ fingerprint() {
 ui_changed() {   # UI-looking files changed vs the default branch, plus uncommitted ones
   local base; base="$(default_branch)" || base=HEAD
   { git diff --name-only "$(git merge-base HEAD "$base" 2>/dev/null || echo HEAD)" 2>/dev/null
-    git diff --name-only HEAD 2>/dev/null; git ls-files --others --exclude-standard 2>/dev/null; } | sort -u | grep -Ei "$UI_RE"
+    git diff --name-only HEAD 2>/dev/null; git ls-files --others --exclude-standard 2>/dev/null; } | sort -u | grep -Ev "$exclude_re" | grep -E "$ui_re"
 }
 
 ensure_axe() {
@@ -172,9 +175,22 @@ norm_family() {
     *) return 1 ;;
   esac
 }
+# Host markers, probed 2026-12-18: Claude Code sets CLAUDECODE; codex sets CODEX_THREAD_ID
+# and CODEX_SESSION_ID (agy and grok not yet probed: they need --author). They are inherited, so codex launched from Claude Code carries
+# both: exactly one family's marker decides, more than one is ambiguous (pass --author).
+detect_family() {
+  local found=""
+  [ -n "${CLAUDECODE:-}" ] && found="$found anthropic"
+  { [ -n "${CODEX_THREAD_ID:-}" ] || [ -n "${CODEX_SESSION_ID:-}" ]; } && found="$found openai"
+  # shellcheck disable=SC2086  # deliberate word split of a space-separated list
+  set -- $found
+  [ $# -eq 1 ] && { echo "$1"; return 0; }
+  [ $# -gt 1 ] && echo "task-eval: this shell carries markers for several hosts ($found ); pass --author" >&2
+  return 1
+}
 author_family() {
   local a="${1:-${TASK_EVAL_AUTHOR:-}}"
-  [ -z "$a" ] && [ -n "${CLAUDECODE:-}" ] && a=anthropic
+  [ -z "$a" ] && a="$(detect_family)"
   [ -n "$a" ] || return 1
   norm_family "$a" || { echo "task-eval: unknown author family '$a' (use anthropic|google|openai|xai)" >&2; return 1; }
 }
@@ -203,7 +219,7 @@ mark_weak_grade() {
      '(.graders | length) > 0 and ([.graders[] | select(.model | test($weak; "i") | not)] | length == 0)' "$v" >/dev/null || return 0
   echo "task-eval: only a weak fallback grader ran; re-grade when the primary is back" >&2
   t="$(mktemp)"
-  jq '.graderNote = "graded only by a fallback model below T1; re-run when the primary grader is available" | if .verdict == "pass" then .verdict = "with-issues" else . end' "$v" > "$t" && mv "$t" "$v"
+  jq '.graderNote = ([.graderNote // empty, "graded only by a fallback model below T1; re-run when the primary grader is available"] | join("; ")) | if .verdict == "pass" then .verdict = "with-issues" else . end' "$v" > "$t" && mv "$t" "$v"
 }
 
 # after_source <top> <config>: "tree" when the served output is this tree, or why not.
@@ -216,6 +232,18 @@ after_source() {
     echo "unbuilt tree ($static is gitignored and the config sets no serve.build)"; return
   fi
   echo tree
+}
+
+# mark_verified <verdict.json> <n>: records how many image codes the last grader read
+# back. Fewer than it was shown means it skimmed: a pass drops to with-issues.
+mark_verified() {
+  local v="$1" n="$2" t; t="$(mktemp)"
+  jq --argjson n "$n" '
+    .graders[-1].imagesVerified = $n
+    | if $n < (.graders[-1].imagesShown // 0) then
+        .graderNote = ([.graderNote // empty, "\(.graders[-1].cli) read \($n) of \(.graders[-1].imagesShown) image codes, so it did not look at every screenshot"] | join("; "))
+        | (if .verdict == "pass" then .verdict = "with-issues" else . end)
+      else . end' "$v" > "$t" && mv "$t" "$v"
 }
 
 # merge_grade <verdict.json> <grade json> <cli> <model> <authorFamily> <shown> <total>
@@ -271,16 +299,25 @@ grade() {
   total="$(printf '%s' "$list" | grep -c . || true)"
   # Images are copied into the grader's own dir, and that dir (not the run dir, whose
   # verdict.json and capture.json spell out every gate result) is all it's given.
-  mkdir -p "$dir/img"
+  # Each copy gets its own random code in a strip above the image; the grader must read
+  # every code back, so the verdict can say how many images it really looked at.
+  mkdir -p "$dir/img"; : > "$dir/stamp.tsv"; : > "$dir/codes.tsv"
+  local code used=" "
   while IFS=$'\t' read -r id f; do
     [ -n "$id" ] && [ -f "$run/$f" ] || continue
-    cp "$run/$f" "$dir/img/$id.png"
+    code="$(od -An -N2 -tu2 /dev/urandom | tr -d ' ')"
+    case "$used" in *" $code "*) code="$code$RANDOM" ;; esac; used="$used$code "
+    printf '%s\t%s\t%s\n' "$run/$f" "$dir/img/$id.png" "$code" >> "$dir/stamp.tsv"
+    printf '%s\t%s\n' "$id" "$code" >> "$dir/codes.tsv"
     lines+="- $id: $dir/img/$id.png"$'\n'; imgs+=("$dir/img/$id.png")
   done < <(printf '%s\n' "$list" | head -"$max")
   shown="${#imgs[@]}"
+  node "$PACKS/$pack/stamp.mjs" "$dir/stamp.tsv" >/dev/null 2>&1 || { echo "task-eval: could not stamp the grader's images" >&2; return 1; }
   lines+="- canary: $dir/canary.png"$'\n'; imgs+=("$dir/canary.png")
   local design="none" gates
-  [ -f "$TOP/DESIGN.md" ] && design="$TOP/DESIGN.md (read it)"
+  # The grader works in its own dir: the design brief is copied in, so nothing in the
+  # repo (the goldens' expected.json, the run's verdict.json) is in its reach.
+  [ -f "$TOP/DESIGN.md" ] && cp "$TOP/DESIGN.md" "$dir/DESIGN.md" && design="$dir/DESIGN.md (read it)"
   # Gate details quote the page (console text, selectors): page-controlled text. They go
   # inside a fenced data block, and TASK_EVAL_BLIND_GATES=1 leaves them out entirely (the
   # live golden uses it, so the grader can't learn the planted defects from text).
@@ -292,8 +329,8 @@ grade() {
 print(re.sub(r"\{\{(GOAL|DESIGN_MD|GATES|IMAGES)\}\}", lambda m: os.environ[m.group(1)], t))' < "$PACKS/$pack/grade.md")"
   case "$cli" in
     agy)
-      ( cd "$TOP" && tmo 900 agy --model "$model" --add-dir "$dir" --disable-slash-commands --output-format json \
-          -p "Read files with your file-view tool only. Run no shell commands and write no files. Your working directory is $TOP.
+      ( cd "$dir" && tmo 900 agy --model "$model" --disable-slash-commands --output-format json \
+          -p "Read files with your file-view tool only. Run no shell commands and write no files. Your working directory is $dir.
 
 $prompt" ) > "$dir/log" 2>"$dir/stderr" < /dev/null
       # agy prints one JSON object, maybe pretty-printed, maybe after a plain-text line.
@@ -329,7 +366,14 @@ print(json.dumps(best))')" || { echo "task-eval: grader $spec returned no JSON (
   if [ "$(jq -r '.canary // "" | tostring' <<<"$json" | tr -cd '0-9')" != "$(printf '%s' "$word" | tr -cd '0-9')" ]; then
     echo "task-eval: grader $spec failed the canary (it did not look at the images); its grade is discarded" >&2; return 1
   fi
-  merge_grade "$run/verdict.json" "$json" "$cli" "$model" "$author" "$shown" "$total"
+  merge_grade "$run/verdict.json" "$json" "$cli" "$model" "$author" "$shown" "$total" || return 1
+  # How many image codes it read back correctly.
+  local verified
+  verified="$(jq -r --rawfile codes "$dir/codes.tsv" '
+    ($codes | split("\n") | map(select(length > 0) | split("\t") | {key: .[0], value: .[1]}) | from_entries) as $want
+    | (.seen // {}) as $seen
+    | [$want | to_entries[] | select((($seen[.key] // "") | tostring | gsub("[^0-9]"; "")) == .value)] | length' <<<"$json" 2>/dev/null || echo 0)"
+  mark_verified "$run/verdict.json" "$verified"
 }
 
 result_line() {

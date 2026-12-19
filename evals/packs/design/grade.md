@@ -23,6 +23,11 @@ Open and look at every image below with your file-viewing tool. Each line gives 
 image's id, then its path. An id ending in "~diff" marks changed pixels in red over
 the before image; every other id is the "after" screenshot of the work. "canary" is a control image that holds a short code word.
 
+Every image except the canary has a dark strip across its top reading "IMAGE CODE"
+and a number. The strip was added for this review and is not part of the design: don't
+grade it. Read each image's number back in "seen"; that is how the run knows you looked
+at every image, not just some.
+
 {{IMAGES}}
 
 ## Score these dimensions (0–100 each, with one line of evidence each)
@@ -47,6 +52,7 @@ a gate id (G-01…), or a file:line. A finding without one is kept aside as unso
 Reply with ONLY this JSON object: no prose and no code fence. Don't write any file.
 
 {"canary": "<the code word in the canary image, exactly>",
+ "seen": {"<image id>": "<its IMAGE CODE number>", …one entry per image except the canary},
  "verdict": "pass" | "with-issues" | "fail",
  "overallScore": <0-100>,
  "dimensions": {"goal_fit": {"score": n, "evidence": "…"}, "hierarchy": {…}, "system_consistency": {…}, "responsive": {…}, "states": {…}},

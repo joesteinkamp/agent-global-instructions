@@ -546,6 +546,22 @@ for f in weak strong; do bash -c 'eval "$(sed -n "/^mark_weak_grade()/,/^}/p" "$
 { [ "$(jq -r .verdict "$TEA/weak.json")" = with-issues ] && [ "$(jq -r .verdict "$TEA/strong.json")" = pass ]; } \
   && ok "task-eval: a pass graded only by a weak fallback becomes with-issues" \
   || bad "task-eval: a pass graded only by a weak fallback becomes with-issues"
+# A grader that reads back fewer image codes than it was shown skimmed: pass drops, a
+# prior note is kept; reading them all leaves pass alone.
+jq '.graders[0].imagesShown = 3 | .graderNote = "earlier"' "$TEA/strong.json" > "$TEA/skim.json"; cp "$TEA/strong.json" "$TEA/full.json"
+te_mv() { bash -c 'eval "$(sed -n "/^mark_verified()/,/^}/p" "$0")"; mark_verified "$1" "$2"' "$DIR/evals/task-eval.sh" "$1" "$2"; }
+te_mv "$TEA/skim.json" 1; jq '.graders[0].imagesShown = 3' "$TEA/full.json" > "$TEA/f2" && mv "$TEA/f2" "$TEA/full.json"; te_mv "$TEA/full.json" 3
+{ jq -e '.verdict == "with-issues" and .graders[0].imagesVerified == 1 and (.graderNote | startswith("earlier; agy read 1 of 3"))' "$TEA/skim.json" >/dev/null \
+  && jq -e '.verdict == "pass" and .graders[0].imagesVerified == 3' "$TEA/full.json" >/dev/null && "$DIR/evals/check-verdict.sh" "$TEA/skim.json" >/dev/null 2>&1; } \
+  && ok "task-eval: a grader that skips image codes drops pass to with-issues" \
+  || bad "task-eval: a grader that skips image codes drops pass to with-issues"
+# The author is read from exactly one host's markers; markers for two hosts (codex
+# launched from Claude Code inherits CLAUDECODE) are ambiguous and need --author.
+te_df() { env -u CLAUDECODE -u CODEX_THREAD_ID -u CODEX_SESSION_ID "$@" bash -c 'eval "$(sed -n "/^detect_family()/,/^}/p" "$0")"; detect_family 2>/dev/null' "$DIR/evals/task-eval.sh"; }
+{ [ "$(te_df CLAUDECODE=1)" = anthropic ] && [ "$(te_df CODEX_THREAD_ID=x)" = openai ] \
+  && [ -z "$(te_df CLAUDECODE=1 CODEX_THREAD_ID=x)" ] && [ -z "$(te_df)" ]; } \
+  && ok "task-eval: the author family comes from exactly one host's markers" \
+  || bad "task-eval: the author family comes from exactly one host's markers"
 # A gitignored serve.static dir with no serve.build may be stale: that run is no receipt.
 TES="$(mktemp -d)"; ( cd "$TES" && git init -q && printf 'dist/\n' > .gitignore && mkdir dist ) >/dev/null 2>&1
 printf '{"serve":{"static":"dist"}}' > "$TES/a.json"; printf '{"serve":{"static":"dist","build":"true"}}' > "$TES/b.json"
@@ -553,6 +569,11 @@ te_as() { bash -c 'eval "$(sed -n "/^after_source()/,/^}/p" "$0")"; after_source
 { [ "$(te_as "$TES/a.json")" != tree ] && [ "$(te_as "$TES/b.json")" = tree ]; } \
   && ok "task-eval: an unbuilt, gitignored static dir is not stamped as this tree" \
   || bad "task-eval: an unbuilt, gitignored static dir is not stamped as this tree"
+# The engine's UI patterns are the nudge hook's, character for character.
+{ [ "$(grep -E '^ui_re=' "$DIR/hooks/quality-nudge.sh")" = "$(grep -E '^ui_re=' "$DIR/evals/task-eval.sh")" ] \
+  && [ "$(grep -E '^exclude_re=' "$DIR/hooks/quality-nudge.sh")" = "$(grep -E '^exclude_re=' "$DIR/evals/task-eval.sh")" ]; } \
+  && ok "task-eval: detect uses the same UI and exclude patterns as the nudge hook" \
+  || bad "task-eval: detect uses the same UI and exclude patterns as the nudge hook"
 te_h="$("$DIR/evals/task-eval.sh" --help)"
 printf '%s' "$te_h" | grep -q 'Exit: 0 pass' && printf '%s' "$te_h" | grep -q 'never a receipt' \
   && ok "task-eval: --help includes the exit codes and the --gates-only rule" \
