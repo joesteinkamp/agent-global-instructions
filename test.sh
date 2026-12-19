@@ -480,6 +480,42 @@ te_code="$(grep -oE "gate\('G-[0-9]{2}'" "$DIR/evals/packs/design/gates.mjs" | g
 { [ -n "$te_doc" ] && [ -z "$(printf '%s\n' "$te_doc" | uniq -d)" ] && [ "$te_doc" = "$te_code" ]; } \
   && ok "task-eval: every design gate is documented once in gates.mjs and the table matches the code" \
   || bad "task-eval: every design gate is documented once in gates.mjs and the table matches the code"
+# Browser-free engine checks: the pack scripts parse, the report renders a graded
+# verdict, and receipt/baseline refuse what they must refuse (these paths run on
+# macOS CI too: shasum fallback, bash 3.2).
+if command -v node >/dev/null 2>&1; then
+  te_ok=1
+  for f in capture.mjs gates.mjs report.mjs canary.mjs; do node --check "$DIR/evals/packs/design/$f" 2>/dev/null || { te_ok=0; echo "    node --check failed: $f"; }; done
+  TER="$(mktemp -d)"; cp "$DIR/evals/fixtures/verdict/valid-with-grader.json" "$TER/verdict.json"
+  node "$DIR/evals/packs/design/report.mjs" --run "$TER" >/dev/null 2>&1 || te_ok=0
+  { grep -q 'Grader: agy' "$TER/report.html" && ! grep -q 'Grader:  ·' "$TER/report.html"; } 2>/dev/null || { te_ok=0; echo "    report.html doesn't name the grader's cli"; }
+  [ "$te_ok" = 1 ] && ok "task-eval: the pack scripts parse and the report renders a graded verdict" \
+    || bad "task-eval: the pack scripts parse and the report renders a graded verdict"
+fi
+TEH="$(mktemp -d)"; TEG="$(mktemp -d)/repo"; mkdir -p "$TEG"
+( cd "$TEG" && git init -q && git config user.email t@t.t && git config user.name t && echo a > a.txt && git add -A && git commit -qm init ) >/dev/null 2>&1
+te_run="$TEH/.ai-context/repo-evals/runs/20260101-000000-1-design"; mkdir -p "$te_run/after"; echo '{}' > "$te_run/after/capture.json"
+te_fp="$(cd "$TEG" && HOME="$TEH" bash -c 'source <(sed -n "/^realpath_()/p;/^sha256()/p;/^fingerprint()/,/^}/p" "$0"); fingerprint' "$DIR/evals/task-eval.sh")"
+jq --arg fp "$te_fp" '.repo = {name: "repo", sha: "x", fingerprint: $fp, afterSource: "tree"}' "$DIR/evals/fixtures/verdict/valid.json" > "$te_run/verdict.json"
+te_r1="$(cd "$TEG" && HOME="$TEH" "$DIR/evals/task-eval.sh" receipt 2>&1)"; te_c1=$?
+echo new > "$TEG/new.txt"; te_r2="$(cd "$TEG" && HOME="$TEH" "$DIR/evals/task-eval.sh" receipt 2>&1)"; te_c2=$?
+te_fp2="$(cd "$TEG" && HOME="$TEH" bash -c 'source <(sed -n "/^realpath_()/p;/^sha256()/p;/^fingerprint()/,/^}/p" "$0"); fingerprint' "$DIR/evals/task-eval.sh")"
+echo changed > "$TEG/new.txt"
+te_fp3="$(cd "$TEG" && HOME="$TEH" bash -c 'source <(sed -n "/^realpath_()/p;/^sha256()/p;/^fingerprint()/,/^}/p" "$0"); fingerprint' "$DIR/evals/task-eval.sh")"
+{ [ -n "$te_fp" ] && [ "$te_c1" = 0 ] && printf '%s' "$te_r1" | grep -q '^fresh:' && [ "$te_c2" != 0 ] && [ "$te_fp2" != "$te_fp3" ]; } \
+  && ok "task-eval: receipt is fresh for its tree, stale after an edit, and untracked contents count" \
+  || { bad "task-eval: receipt is fresh for its tree, stale after an edit, and untracked contents count"; echo "    fp=$te_fp r1=$te_r1 r2=$te_r2"; }
+rm -f "$TEG/new.txt"
+jq '.verdict = "blocked"' "$te_run/verdict.json" > "$te_run/v" && mv "$te_run/v" "$te_run/verdict.json"
+te_r3="$(cd "$TEG" && HOME="$TEH" "$DIR/evals/task-eval.sh" receipt 2>&1)"; te_c3=$?
+te_b="$(cd "$TEG" && HOME="$TEH" "$DIR/evals/task-eval.sh" baseline accept "$te_run" 2>&1)"; te_cb=$?
+{ [ "$te_c3" != 0 ] && [ "$te_cb" != 0 ] && [ ! -e "$TEH/.ai-context/repo-evals/baselines" ]; } \
+  && ok "task-eval: a blocked run is neither a receipt nor a baseline" \
+  || { bad "task-eval: a blocked run is neither a receipt nor a baseline"; echo "    receipt=$te_r3 baseline=$te_b"; }
+te_m="$("$DIR/evals/task-eval.sh" run --goal 2>&1)"; te_cm=$?
+{ [ "$te_cm" = 2 ] && printf '%s' "$te_m" | grep -q 'needs a value'; } \
+  && ok "task-eval: a flag without its value is a usage error (exit 2), not a crash" \
+  || bad "task-eval: a flag without its value is a usage error (exit 2), not a crash"
 
 # Every entry must carry an anchor and an origin, or the run reports a behaviour
 # it cannot actually check and a half-written entry passes as coverage.
@@ -1322,12 +1358,21 @@ PYEOF
 
     # A design eval run (~/.ai/task-eval, under <repo>-evals/runs/) is the same evidence.
     QNH2="$(mktemp -d)"; QNF3="$(mktemp -d)"; mkdir -p "$QNH2/.ai-context/$(basename "$QN")-evals/runs/r1"
-    touch "$QNH2/.ai-context/$(basename "$QN")-evals/runs/r1/verdict.json"
+    # A blocked run (or an empty verdict.json) is not evidence: the nudge still fires.
+    printf '{"verdict": "blocked"}' > "$QNH2/.ai-context/$(basename "$QN")-evals/runs/r1/verdict.json"
+    qblk="$(printf '{"cwd":"%s"}' "$QN" | HOME="$QNH2" AI_NUDGE_STATE="$QNF3" HOOK_PLATFORM=codex bash "$DIR/hooks/quality-nudge.sh" 2>/dev/null)"
+    QNF3="$(mktemp -d)"
+    printf '{"verdict": "pass"}' > "$QNH2/.ai-context/$(basename "$QN")-evals/runs/r1/verdict.json"
     qeval="$(printf '{"cwd":"%s"}' "$QN" | HOME="$QNH2" AI_NUDGE_STATE="$QNF3" HOOK_PLATFORM=codex bash "$DIR/hooks/quality-nudge.sh" 2>/dev/null)"
     if printf '%s' "$qeval" | jq -e '.continue==true and (.systemMessage|test("run /verify")|not)' >/dev/null 2>&1; then
-      ok "quality-nudge counts a fresh design eval run as UI evidence"
+      ok "quality-nudge counts a fresh passing design eval run as UI evidence"
     else
-      bad "quality-nudge counts a fresh design eval run as UI evidence"
+      bad "quality-nudge counts a fresh passing design eval run as UI evidence"
+    fi
+    if printf '%s' "$qblk" | jq -e '.systemMessage|test("run /verify")' >/dev/null 2>&1; then
+      ok "quality-nudge does not count a blocked design eval run"
+    else
+      bad "quality-nudge does not count a blocked design eval run"
     fi
 
     QNC="$(mktemp -d)"; QNCS="$(mktemp -d)"

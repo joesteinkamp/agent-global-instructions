@@ -6,7 +6,7 @@ Status: **Plan settled (rounds 1–2, 2026-12-19). Building phase 1.**
 
 | # | Question | Answer |
 |---|---|---|
-| 1 | Home | The harness ships the runner (`~/.ai/evals/tasks/design/`); each project adds `evals/design.json` |
+| 1 | Home | The harness ships the runner (`evals/packs/design/` via `~/.ai/task-eval`); each project adds `evals/design.json` |
 | 2 | Enforcement | A template rule, plus `/verify` failing with no manifest, plus an advisory Stop-hook nudge. No hard block |
 | 3 | Baselines | "Before" is captured from the default branch in a temp worktree; approved baselines go in `~/.ai-context/<repo>-evals/`, never in git |
 | 4 | Grader | A cross-vendor model, advisory: scored and allowed to raise blockers, never averaged. Gates stay deterministic |
@@ -47,12 +47,15 @@ questions for its kind of work:
 ```
 evals/
   behaviours.md, run.sh        # unchanged: instruction anchors
-  tasks/
+  task-eval.sh                 # the engine (~/.ai/task-eval): serve, before/after, gates, grade
+  check-verdict.sh, verdict-v1.schema.json, fixtures/verdict/   # the verdict contract
+  packs/
     README.md                  # the pack contract (the four parts above)
     design/
       PACK.md                  # evidence, gates, rubric, goldens: prose source
       capture.mjs              # the evidence runner (Playwright)
-      report.mjs               # manifest.json → contact sheet + gate verdict HTML
+      gates.mjs                # deterministic gates → verdict.json
+      report.mjs               # verdict.json → contact sheet + gate verdict HTML
       grade.md                 # grader prompt (cross-vendor, multimodal)
       config.example.json      # what a project supplies
       goldens/                 # pass + fail fixtures and expected verdicts
@@ -61,12 +64,12 @@ evals/
     writing/   PACK.md stub
 ```
 
-`install.sh` copies the packs to `~/.ai/evals/tasks/`, so every project can use
+`install.sh` links `~/.ai/task-eval` to the engine in this checkout, so every project can use
 them, the same way `~/.ai/*.md` playbooks are shipped today.
 
 ### Design pack: evidence (mandatory for any change that touches UI)
 
-`node ~/.ai/evals/tasks/design/capture.mjs --config evals/design.json --out <ctx>`
+`~/.ai/task-eval run --goal "<goal>"`
 
 - **Routes × breakpoints × states.** Breakpoints come from `DESIGN.json`
   `breakpoints`, falling back to 390/768/1280. States are named step lists in
@@ -79,7 +82,7 @@ them, the same way `~/.ai/*.md` playbooks are shipped today.
   requests, a reduced-motion re-render, and computed contrast for text nodes.
 - **Pixel diff** against the before shot (`pixelmatch`), producing a diff image
   and a changed-pixels %.
-- **Output:** `manifest.json` (machine-readable, the AX surface) +
+- **Output:** `verdict.json` (machine-readable, the AX surface) +
   `report.html` (contact sheet, before/after/diff sliders, gate table).
 
 ### Design pack: gates (deterministic, exit non-zero)
@@ -107,7 +110,7 @@ next to the author's own grade, never averaged.
 
 A tiny fixture site with a known-good change and a known-bad change (a clipped
 element at 390, a contrast drop, an undeclared regression on a second route).
-`evals/tasks/design/goldens/run.sh` asserts that the gates pass the good change
+`evals/packs/design/goldens/run.sh` asserts that the gates pass the good change
 and fail the bad one for the right reasons. That job needs no model, so it runs
 in CI. The grader golden (does the model catch the clipping?) is `--live` only.
 
@@ -145,7 +148,7 @@ in CI. The grader golden (does the model catch the clipping?) is `--live` only.
   remember.
 - **DX:** one command, one config file per project, deterministic exit code,
   goldens that run in CI with no secrets.
-- **AX:** `manifest.json` is the contract. An agent reads verdicts instead of
+- **AX:** `verdict.json` is the contract. An agent reads verdicts instead of
   eyeballing PNGs, the gate list is explicit, and the cross-vendor grader gets a
   fixed input shape. Traded away: capture time per UI change (≈30–90s for a
   few routes).
@@ -184,11 +187,11 @@ grader is cross-vendor, goldens are separate, and CI stays secret-free.
 **Adopted from it** (none of these change a round-1 decision):
 
 - **A generic engine plus packs.** `evals/task-eval.sh run --pack design`
-  (installed as `~/.ai/task-eval`), `lib/detect-pack.sh` picks the pack from the
+  (installed as `~/.ai/task-eval`), `task-eval detect` picks the pack from the
   diff, and packs live under `evals/packs/<name>/`. Adding pack #2 must not touch
   the engine; that's a falsifier.
 - **A `verdict.json` contract** with `schemaVersion`, validated by
-  `contracts/check-task-eval.sh` (bash + jq, the same pattern as
+  `evals/check-verdict.sh` (bash + jq, the same pattern as
   `check-model-catalog.sh`). Invariants: no screenshots means the verdict can
   only be `blocked`; a grader that didn't see the images is rejected; a failed
   hard gate can't sit under a `pass`; every finding cites a screenshot ID, a gate

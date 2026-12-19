@@ -13,7 +13,13 @@
 #   4. a grader must have seen the screenshots, and come from another model family
 #      than the author
 #   5. every grader finding cites a screenshot id, a gate id, or a file:line
-#   6. a grader "blocker" finding rules out a top-level "pass"
+#   6. a grader "blocker" finding (sourced or not), or a grader verdict of "fail", rules
+#      out a top-level "pass"
+#   7. a design pass/with-issues carries every hard gate G-01…G-06 as hard, plus G-07
+#   8. graderStatus "ran" exactly when graders is non-empty
+#   9. every screenshot has its required fields, and pass/with-issues needs at least one
+#      that didn't error
+#  10. finding severities come from the schema's enum
 set -uo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 SCHEMA="$DIR/verdict-v1.schema.json"
@@ -39,16 +45,37 @@ check() {
         ( if $v.pack == "design" and ($v.verdict == "pass" or $v.verdict == "with-issues")
              and ([ (.gates.results // [])[] | select(.id == "G-01" and .status == "pass") ] | length) == 0
           then "rule 3: design verdict \($v.verdict) without G-01 passed" else empty end ),
-        ( ([ ($v.evidence.screenshots // [])[] | .id ] + [ (.gates.results // [])[] | .id ]) as $refs
+        ( ([ ($v.evidence.screenshots // [])[] | .id, (.id + "~diff") ] + [ (.gates.results // [])[] | .id ]) as $refs
           | (.graders // [])[] | . as $gr
           | (if $gr.sawScreenshots != true then "rule 4: grader \($gr.cli)/\($gr.model) did not see the screenshots" else empty end),
-            (if ($gr.family // "") == "" or $gr.family == $gr.authorFamily then "rule 4: grader family \($gr.family // "?") is the author'"'"'s own (\($gr.authorFamily // "?"))" else empty end),
+            (if ($gr.family // "") == "" or (($gr.family | ascii_downcase) == (($gr.authorFamily // "") | ascii_downcase)) or ($gr.family | ascii_downcase) == "unknown" then "rule 4: grader family \($gr.family // "?") is the author'"'"'s own (\($gr.authorFamily // "?"))" else empty end),
             ( ($gr.findings // [])[] | . as $fd
               | (($fd.evidence.ref // "") | tostring) as $r
               | if ($refs | index($r)) == null and ($r | test("^[^ :]+:[0-9]+$") | not)
-                then "rule 5: finding \"\($fd.title)\" cites \"\($r)\", not a screenshot, gate or file:line" else empty end ) ),
-        ( if $v.verdict == "pass" and ([ (.graders // [])[] | .findings[]? | select(.severity == "blocker") ] | length) > 0
-          then "rule 6: a grader raised a blocker but verdict is pass" else empty end )
+                then "rule 5: finding \"\($fd.title)\" cites \"\($r)\", not a screenshot, gate or file:line" else empty end ),
+            ( (($gr.findings // []) + ($gr.unsourcedFindings // []))[]
+              | . as $fd
+              | select(($s[0].properties.graders.items.properties.findings.items.properties.severity.enum | index($fd.severity)) == null)
+              | "rule 10: finding \"\($fd.title)\" has severity \($fd.severity)" ) ),
+        ( if $v.verdict == "pass" and ([ (.graders // [])[] | ((.findings // []) + (.unsourcedFindings // []))[] | select(.severity == "blocker") ] | length) > 0
+          then "rule 6: a grader raised a blocker but verdict is pass" else empty end ),
+        ( if $v.verdict == "pass" and ([ (.graders // [])[] | select(.verdict == "fail") ] | length) > 0
+          then "rule 6: a grader failed the work but verdict is pass" else empty end ),
+        ( if $v.pack == "design" and ($v.verdict == "pass" or $v.verdict == "with-issues") then
+            ((.gates.results // []) as $gs
+             | (["G-01","G-02","G-03","G-04","G-05","G-06"][] as $id
+                | select(([ $gs[] | select(.id == $id and .hard == true) ] | length) == 0)
+                | "rule 7: design verdict \($v.verdict) without hard gate \($id)"),
+               (if ([ $gs[] | select(.id == "G-07") ] | length) == 0 then "rule 7: design verdict \($v.verdict) without G-07" else empty end))
+          else empty end ),
+        ( if ($v.graderStatus == "ran") != (((.graders // []) | length) > 0)
+          then "rule 8: graderStatus \($v.graderStatus) with \((.graders // []) | length) grader(s)" else empty end ),
+        ( ($v.evidence.screenshots // [])[] | . as $sh
+          | select((["id","route","breakpoint","state","file"] - keys) != [])
+          | "rule 9: screenshot \($sh.id // "?") is missing fields" ),
+        ( if ($v.verdict == "pass" or $v.verdict == "with-issues")
+             and ([ ($v.evidence.screenshots // [])[] | select(.error == null) ] | length) == 0
+          then "rule 9: every screenshot errored but verdict is \($v.verdict)" else empty end )
       ] | .[] | "  " + .' "$f" | { out="$(cat)"; [ -z "$out" ] || { echo "$out"; return 1; }; }
 }
 

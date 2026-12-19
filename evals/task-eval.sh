@@ -6,7 +6,7 @@
 #                      [--author anthropic|google|openai|xai] [--gates-only] [--panel]
 #   task-eval detect   # prints the pack the current diff calls for ("design"), or nothing
 #   task-eval example  [--pack design]   # prints a starter config for evals/<pack>.json
-#   task-eval receipt  [--pack design]   # exit 0 when a run covers the current tree
+#   task-eval receipt  [--pack design]   # exit 0 when a passing run covers the current tree
 #   task-eval baseline accept <run dir>  # promote a run's "after" capture to the approved baseline
 #
 # Installed as ~/.ai/task-eval (a shim that execs this file in the checkout).
@@ -17,10 +17,13 @@
 # Design pack in one line: screenshots for every route × breakpoint × state, before
 # and after, then deterministic gates. Writes to ~/.ai-context/<repo>-evals/runs/<id>/
 # and never into the project. The last stdout line is the TASK_EVAL result line.
-# Exit: 0 pass, 1 fail, 2 usage/setup error, 3 blocked.
+# Exit: 0 pass or with-issues, 1 fail, 2 usage/setup error or a contract-invalid verdict,
+# 3 blocked. A run with no successful cross-vendor grade is with-issues, never pass.
 set -uo pipefail
 
-SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+# Portable realpath (macOS before 12.3 has no readlink -f).
+realpath_() { python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1"; }
+SELF="$(realpath_ "${BASH_SOURCE[0]}")"
 ROOT="$(cd "$(dirname "$SELF")/.." && pwd)"
 PACKS="$ROOT/evals/packs"
 AXE_VERSION="4.10.2"
@@ -28,6 +31,14 @@ CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/task-eval"
 UI_RE='\.(css|scss|sass|less|html|htm|vue|svelte|astro|jsx|tsx|mdx)$|(^|/)(components|pages|app|routes|views|layouts|styles|ui)/'
 
 die() { echo "task-eval: $*" >&2; exit 2; }
+need() { [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value"; }
+# sha256 that works on stock macOS (shasum) as well as GNU (sha256sum).
+sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi; }
+# timeout(1) is GNU; macOS has gtimeout with coreutils, or nothing.
+tmo() { local s="$1"; shift
+  if command -v timeout >/dev/null 2>&1; then timeout "$s" "$@"
+  elif command -v gtimeout >/dev/null 2>&1; then gtimeout "$s" "$@"
+  else "$@"; fi; }
 
 repo_root() { git rev-parse --show-toplevel 2>/dev/null; }
 repo_name() {
@@ -42,15 +53,22 @@ default_branch() {
   return 1
 }
 
-# The fingerprint a receipt is matched against: HEAD plus the working-tree diff.
+# The fingerprint a receipt is matched against: HEAD, the working-tree diff, and every
+# untracked file's name *and contents* (a rewritten new file must not keep a receipt fresh).
+# Empty output means "no fingerprint", and a receipt never matches an empty one.
 fingerprint() {
-  { git rev-parse HEAD 2>/dev/null; git diff HEAD 2>/dev/null; git ls-files --others --exclude-standard 2>/dev/null; } | sha256sum | cut -c1-16
+  git rev-parse HEAD >/dev/null 2>&1 || return 0
+  local f out
+  out="$( { git rev-parse HEAD; git diff HEAD
+           git ls-files --others --exclude-standard -z | while IFS= read -r -d '' f; do
+             printf '%s\n' "$f"; [ -f "$f" ] && sha256 < "$f"; done; } 2>/dev/null | sha256 | cut -c1-16)"
+  case "$out" in [0-9a-f]*) echo "$out" ;; esac
 }
 
 ui_changed() {   # UI-looking files changed vs the default branch, plus uncommitted ones
   local base; base="$(default_branch)" || base=HEAD
   { git diff --name-only "$(git merge-base HEAD "$base" 2>/dev/null || echo HEAD)" 2>/dev/null
-    git diff --name-only HEAD 2>/dev/null; git ls-files --others --exclude-standard 2>/dev/null; } | sort -u | grep -E "$UI_RE"
+    git diff --name-only HEAD 2>/dev/null; git ls-files --others --exclude-standard 2>/dev/null; } | sort -u | grep -Ei "$UI_RE"
 }
 
 ensure_axe() {
@@ -58,7 +76,7 @@ ensure_axe() {
   if [ ! -f "$f" ]; then
     mkdir -p "$CACHE"
     npm install --silent --no-audit --no-fund --prefix "$CACHE" "axe-core@$AXE_VERSION" >/dev/null 2>&1 \
-      || { echo "task-eval: could not install axe-core $AXE_VERSION; G-02 will warn" >&2; return 0; }
+      || { echo "task-eval: could not install axe-core $AXE_VERSION; G-02 cannot run, so the run will be blocked" >&2; return 0; }
   fi
   export TASK_EVAL_AXE="$f"
 }
@@ -66,9 +84,11 @@ ensure_axe() {
 free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()'; }
 
 # serve <dir> <config> → prints the base URL; the server PID lands in $SERVE_PIDS.
+# These are measurement servers (127.0.0.1, a free port, stopped on exit), not the
+# preview server the dev-server rule is about.
 SERVE_PIDS=()
 serve() {
-  local dir="$1" cfg="$2" port static cmd ready
+  local dir="$1" cfg="$2" port static cmd ready pid
   static="$(jq -r '.serve.static // empty' "$cfg")"
   cmd="$(jq -r '.serve.command // empty' "$cfg")"
   port="$(free_port)"
@@ -80,27 +100,54 @@ serve() {
   else
     echo "task-eval: the config has no serve.static or serve.command; pass --base <url>" >&2; return 1
   fi
-  SERVE_PIDS+=("$!")
+  pid="$!"; SERVE_PIDS+=("$pid")
   ready="$(jq -r '.serve.ready // "/"' "$cfg")"
   for _ in $(seq 1 "$(jq -r '.serve.timeoutSec // 60' "$cfg")"); do
-    curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$port$ready" && { echo "http://127.0.0.1:$port"; return 0; }
+    # -f: a 404/500 while the server is still compiling is not "ready".
+    curl -sf -o /dev/null --max-time 2 "http://127.0.0.1:$port$ready" && { echo "http://127.0.0.1:$port"; return 0; }
+    kill -0 "$pid" 2>/dev/null || { echo "task-eval: the server in $dir exited before answering (see $RUN/serve-$(basename "$dir").log)" >&2; return 1; }
     sleep 1
   done
   echo "task-eval: server in $dir did not answer on :$port within the timeout" >&2; return 1
 }
 
-WT=""
+# Kill a process and every descendant (npm → sh → node dev servers are three deep).
+kill_tree() {
+  local c
+  for c in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$c"; done
+  kill "$1" 2>/dev/null
+}
+WT=""; WT_PARENT=""
 cleanup() {
   local p
-  for p in "${SERVE_PIDS[@]}"; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done
-  [ -n "$WT" ] && git worktree remove --force "$WT" >/dev/null 2>&1
+  # ${arr[@]+...}: bash 3.2 under set -u treats an empty array as unbound.
+  for p in ${SERVE_PIDS[@]+"${SERVE_PIDS[@]}"}; do kill_tree "$p"; done
+  [ -n "${SERVE_PIDS[*]+x}" ] && sleep 1
+  if [ -n "$WT" ]; then git worktree remove --force "$WT" >/dev/null 2>&1 || echo "task-eval: could not remove the before worktree $WT" >&2; fi
+  [ -n "$WT_PARENT" ] && rmdir "$WT_PARENT" 2>/dev/null
   return 0
 }
 
 # ---- the cross-vendor grader (advisory) -------------------------------------
 # Routing by the author's model family. A grader is never the author's family.
 # Override with TASK_EVAL_GRADER="cli:model" (and TASK_EVAL_PANEL for the second).
-family_of() { case "$1" in agy) echo Google ;; codex) echo OpenAI ;; claude) echo Anthropic ;; grok) echo xAI ;; *) echo unknown ;; esac; }
+# The family is the *model's*, not the CLI's: Opus reached through agy is still Anthropic.
+family_of() {   # $1 cli, $2 model
+  case "$(echo "${2:-}" | tr '[:upper:]' '[:lower:]')" in
+    *claude*|*opus*|*sonnet*|*haiku*|*fable*) echo Anthropic; return ;;
+    *gemini*|*gemma*) echo Google; return ;;
+    *gpt*|o[0-9]*|*codex*) echo OpenAI; return ;;
+    *grok*) echo xAI; return ;;
+  esac
+  case "$1" in agy) echo Google ;; codex) echo OpenAI ;; claude) echo Anthropic ;; grok) echo xAI ;; *) echo unknown ;; esac
+}
+# A CLI locked out in ~/.ai/pools is skipped until its reset date passes.
+pool_locked() {
+  local line; line="$(grep "^$1|" "$HOME/.ai/pools" 2>/dev/null | tail -1)" || return 1
+  [ "$(echo "$line" | cut -d'|' -f3)" = locked ] || return 1
+  local until; until="$(echo "$line" | cut -d'|' -f4)"
+  [ -z "$until" ] || [ "$(date +%Y-%m-%d)" \< "$until" ] || [ "$(date +%Y-%m-%d)" = "$until" ]
+}
 graders_for() {   # $1 author family (lowercase) → "cli:model" lines, primary first
   case "$1" in
     anthropic) echo "agy:gemini-4-carbon-high"; echo "codex:gpt-6-luna" ;;
@@ -117,87 +164,137 @@ author_family() {
 
 # grade <run> <pack> <cli:model> <authorFamily>: runs one grader, appends to verdict.json
 grade() {
-  local run="$1" pack="$2" spec="$3" author="$4" cli model word dir prompt raw json imgs=() lines="" id f
+  local run="$1" pack="$2" spec="$3" author="$4" cli model word dir prompt raw json imgs=() lines="" id f total shown
   cli="${spec%%:*}"; model="${spec#*:}"
   command -v "$cli" >/dev/null || { echo "task-eval: grader $cli not installed" >&2; return 1; }
+  pool_locked "$cli" && { echo "task-eval: grader $cli is locked out in ~/.ai/pools; skipping" >&2; return 1; }
   dir="$run/grader-$cli"; mkdir -p "$dir"
   # The canary: an image holding a random word. A grader that can't repeat it never
   # looked at the images, and its grade is discarded.
   word="CANARY-$(od -An -N2 -tu2 /dev/urandom | tr -d ' ')"
   node "$PACKS/$pack/canary.mjs" "$word" "$dir/canary.png" >/dev/null 2>&1 || { echo "task-eval: could not render the canary" >&2; return 1; }
+  # Every touched "after" shot first, then diffs, up to TASK_EVAL_MAX_IMAGES (default 40).
+  # What was left out is recorded on the grade (imagesShown/imagesTotal), never hidden.
+  local max="${TASK_EVAL_MAX_IMAGES:-40}" list
+  list="$(jq -r '[.evidence.screenshots[] | select(.touched and .error == null)] as $t
+                 | ($t[] | [.id, .file] | @tsv), ($t[] | select(.diff) | [.id + "~diff", .diff.file] | @tsv)' "$run/verdict.json")"
+  total="$(printf '%s' "$list" | grep -c . || true)"
   while IFS=$'\t' read -r id f; do
-    [ -f "$run/$f" ] || continue
+    [ -n "$id" ] && [ -f "$run/$f" ] || continue
     lines+="- $id: $run/$f"$'\n'; imgs+=("$run/$f")
-  done < <(jq -r '.evidence.screenshots[] | select(.touched and .error == null) | ([.id, .file] | @tsv), (if .diff then ([.id + " (diff)", .diff.file] | @tsv) else empty end)' "$run/verdict.json" | head -16)
+  done < <(printf '%s\n' "$list" | head -"$max")
+  shown="${#imgs[@]}"
   lines+="- canary: $dir/canary.png"$'\n'; imgs+=("$dir/canary.png")
-  local design="none"; [ -f "$TOP/DESIGN.md" ] && design="$TOP/DESIGN.md (read it)"
-  prompt="$(GOAL="$(jq -r '.goal // "not stated"' "$run/verdict.json")" DESIGN_MD="$design" \
-            GATES="$(jq -r '.gates.results[] | "- \(.id) \(.name): \(.status) — \(.detail)"' "$run/verdict.json")" IMAGES="$lines" \
-            python3 -c 'import os,sys; t=sys.stdin.read()
-for k in ("GOAL","DESIGN_MD","GATES","IMAGES"): t=t.replace("{{"+k+"}}", os.environ[k])
-print(t)' < "$PACKS/$pack/grade.md")"
+  local design="none" gates
+  [ -f "$TOP/DESIGN.md" ] && design="$TOP/DESIGN.md (read it)"
+  # Gate details quote the page (console text, selectors): page-controlled text. They go
+  # inside a fenced data block, and TASK_EVAL_BLIND_GATES=1 leaves them out entirely (the
+  # live golden uses it, so the grader can't learn the planted defects from text).
+  if [ "${TASK_EVAL_BLIND_GATES:-0}" = 1 ]; then gates="(withheld for this run: judge from the images alone)"
+  else gates="$(jq -r '.gates.results[] | "- \(.id) \(.name): \(.status) — \(.detail | gsub("[\u0000-\u001f`]"; " "))"' "$run/verdict.json")"; fi
+  # One pass over the template, so a {{...}} inside the goal or a gate detail is never expanded.
+  prompt="$(GOAL="$(jq -r '.goal // "not stated"' "$run/verdict.json")" DESIGN_MD="$design" GATES="$gates" IMAGES="$lines" \
+            python3 -c 'import os,re,sys; t=sys.stdin.read()
+print(re.sub(r"\{\{(GOAL|DESIGN_MD|GATES|IMAGES)\}\}", lambda m: os.environ[m.group(1)], t))' < "$PACKS/$pack/grade.md")"
   case "$cli" in
     agy)
-      ( cd "$TOP" && timeout 900 agy --model "$model" --add-dir "$run" --disable-slash-commands --output-format json \
+      ( cd "$TOP" && tmo 900 agy --model "$model" --add-dir "$run" --disable-slash-commands --output-format json \
           -p "Read files with your file-view tool only. Run no shell commands and write no files. Your working directory is $TOP.
 
-$prompt" ) > "$dir/log" 2>&1
-      raw="$(grep '^{' "$dir/log" | tail -1 | jq -r '.response // empty')" ;;
+$prompt" ) > "$dir/log" 2>"$dir/stderr"
+      # agy prints one JSON object; read it whole (it may be pretty-printed). A grader that
+      # tried anything it was denied didn't follow the read-only brief: discard it.
+      if [ "$(jq -s '[.[] | .denied_actions? // [] | length] | add // 0' "$dir/log" 2>/dev/null)" != 0 ]; then
+        echo "task-eval: grader $spec attempted denied actions (see $dir/log); its grade is discarded" >&2; return 1; fi
+      raw="$(jq -rs 'map(select(type == "object" and has("response"))) | last | .response // empty' "$dir/log" 2>/dev/null)" ;;
     codex)
-      ( cd "$run" && timeout 900 codex exec --skip-git-repo-check --sandbox read-only -m "$model" \
+      ( cd "$run" && tmo 900 codex exec --skip-git-repo-check --sandbox read-only -m "$model" \
           --output-last-message "$dir/last.txt" "$prompt" -i "${imgs[@]}" ) > "$dir/log" 2>&1 < /dev/null
       raw="$(cat "$dir/last.txt" 2>/dev/null)" ;;
     claude)
-      ( cd "$run" && timeout 900 claude -p --model "$model" --allowedTools Read -- "$prompt" ) > "$dir/log" 2>&1 < /dev/null
+      ( cd "$run" && tmo 900 claude -p --model "$model" --allowedTools Read -- "$prompt" ) > "$dir/log" 2>"$dir/stderr" < /dev/null
       raw="$(cat "$dir/log")" ;;
     *) echo "task-eval: no dispatch for grader $cli" >&2; return 1 ;;
   esac
-  json="$(printf '%s' "$raw" | python3 -c 'import sys,json,re
-t=sys.stdin.read(); m=re.search(r"\{.*\}", t, re.S)
-try: print(json.dumps(json.loads(m.group(0))))
-except Exception: sys.exit(1)')" || { echo "task-eval: grader $spec returned no JSON (see $dir/log)" >&2; return 1; }
+  json="$(printf '%s' "$raw" | python3 -c 'import sys,json
+t=sys.stdin.read(); d=json.JSONDecoder(); best=None
+for i,c in enumerate(t):
+    if c != "{": continue
+    try: o,_=d.raw_decode(t[i:])
+    except Exception: continue
+    if isinstance(o,dict) and "canary" in o: best=o
+if best is None: sys.exit(1)
+print(json.dumps(best))')" || { echo "task-eval: grader $spec returned no JSON (see $dir/log)" >&2; return 1; }
   printf '%s' "$json" > "$dir/grade.json"
   if [ "$(jq -r '.canary // ""' <<<"$json")" != "$word" ]; then
     echo "task-eval: grader $spec failed the canary (it did not look at the images); its grade is discarded" >&2; return 1
   fi
   local tmp; tmp="$(mktemp)"
-  jq --argjson g "$json" --arg cli "$cli" --arg model "$model" --arg fam "$(family_of "$cli")" --arg author "$author" '
-    ([.evidence.screenshots[] | .id, (.id + " (diff)")] + [.gates.results[] | .id]) as $refs
-    | ($g.findings // []) as $all
-    | [ $all[] | select(((.evidence.ref // "") | tostring) as $r | ($refs | index($r)) != null or ($r | test("^[^ :]+:[0-9]+$"))) ] as $kept
+  # Refs are normalised (an image path or "<id> (diff)" becomes the id), never dropped:
+  # a finding whose ref still can't be tied to evidence moves to unsourcedFindings, and a
+  # blocker there still counts. "critical" is folded into "blocker".
+  jq --argjson g "$json" --arg cli "$cli" --arg model "$model" --arg fam "$(family_of "$cli" "$model")" --arg author "$author" \
+     --argjson shown "$shown" --argjson total "$total" '
+    ([.evidence.screenshots[] | .id, (.id + "~diff")] + [.gates.results[] | .id]) as $refs
+    | [.evidence.screenshots[] | {key: .file, value: .id}, (select(.diff) | {key: .diff.file, value: (.id + "~diff")})] | from_entries as $byfile
+    | def norm: (tostring | sub("^\\s+|\\s+$"; "")) as $r
+        | if ($refs | index($r)) then $r
+          elif ($r | test(" ?\\(diff\\)$")) then ($r | sub(" ?\\(diff\\)$"; "") + "~diff")
+          else ([$byfile | to_entries[] | select(. as $e | $r | endswith($e.key)) | .value] | first) // $r end;
+      def sev: (tostring | ascii_downcase) as $x | if $x == "critical" then "blocker" elif (["blocker","high","medium","low"] | index($x)) then $x else "medium" end;
+    [ ($g.findings // [])[] | .severity = ((.severity // "medium") | sev) | .evidence.ref = ((.evidence.ref // "") | norm) ] as $all
+    | [ $all[] | select(.evidence.ref as $r | ($refs | index($r)) != null or ($r | test("^[^ :]+:[0-9]+$"))) ] as $kept
+    | [ $all[] | select(.evidence.ref as $r | ($refs | index($r)) == null and ($r | test("^[^ :]+:[0-9]+$") | not)) ] as $loose
     | .graders += [{cli: $cli, model: $model, family: $fam, authorFamily: $author, sawScreenshots: true,
-                    verdict: ($g.verdict // "with-issues"), overallScore: ($g.overallScore // null),
-                    dimensions: ($g.dimensions // {}), findings: $kept, droppedUnsourced: (($all | length) - ($kept | length))}]
+                    imagesShown: $shown, imagesTotal: $total,
+                    verdict: (($g.verdict // "with-issues") | if IN("pass","with-issues","fail") then . else "with-issues" end),
+                    overallScore: ($g.overallScore // null),
+                    dimensions: ($g.dimensions // {}), findings: $kept, unsourcedFindings: $loose}]
     | .graderStatus = "ran"
-    | if .verdict == "pass" and ([.graders[].findings[] | select(.severity == "blocker")] | length) > 0 then .verdict = "with-issues" else . end
+    | if .verdict == "pass" and (
+          ([.graders[] | (.findings + (.unsourcedFindings // []))[] | select(.severity == "blocker")] | length) > 0
+          or ([.graders[] | select(.verdict == "fail")] | length) > 0)
+      then .verdict = "with-issues" else . end
   ' "$run/verdict.json" > "$tmp" && mv "$tmp" "$run/verdict.json"
 }
 
 result_line() {
   jq -r --arg run "$1" '
     ([.gates.results[] | select(.hard)]) as $h
-    | "TASK_EVAL pack=\(.pack) verdict=\(.verdict) gates=\([$h[] | select(.status == "pass")] | length)/\($h | length) screenshots=\([.evidence.screenshots[] | select(.error == null)] | length) score=\(if (.graders | length) > 0 then "\(.graders[0].overallScore // "?")/100" else "none" end) grader=\(if (.graders | length) > 0 then ([.graders[] | "\(.cli):\(.model)"] | join(",")) else .graderStatus end) run=\($run)"' "$1/verdict.json"
+    | "TASK_EVAL pack=\(.pack) verdict=\(.verdict) gates=\([$h[] | select(.status == "pass")] | length)/\($h | length) screenshots=\([.evidence.screenshots[] | select(.error == null)] | length) score=\(if (.graders | length) > 0 then ([.graders[] | "\(.overallScore // "?")/100"] | join(",")) else "none" end) grader=\(if (.graders | length) > 0 then ([.graders[] | "\(.cli):\(.model)"] | join(",")) else .graderStatus end) run=\($run)"' "$1/verdict.json"
 }
 
 cmd_detect() { ui_changed >/dev/null && echo design; return 0; }
 
 cmd_receipt() {
   local pack="design" latest fp
-  [ "${1:-}" = "--pack" ] && pack="$2"
+  [ "${1:-}" = "--pack" ] && { need --pack "${2:-}"; pack="$2"; }
   # Run ids start with a timestamp, so the last one in sort order is the newest.
   latest="$(find "$(ctx_dir)/runs" -mindepth 1 -maxdepth 1 -type d -name "*-$pack" 2>/dev/null | sort | tail -1)"
   [ -n "$latest" ] && [ -f "$latest/verdict.json" ] || { echo "no $pack eval run for $(repo_name)"; return 1; }
   fp="$(fingerprint)"
-  if [ "$(jq -r '.repo.fingerprint // empty' "$latest/verdict.json")" = "$fp" ]; then
-    echo "fresh: $latest ($(jq -r .verdict "$latest/verdict.json"))"; return 0
-  fi
-  echo "stale: $latest was run against a different tree"; return 1
+  [ -n "$fp" ] || { echo "no fingerprint for this tree (not a git repo?), so no receipt can match"; return 1; }
+  local v g src
+  v="$(jq -r .verdict "$latest/verdict.json")"; g="$(jq -r .graderStatus "$latest/verdict.json")"
+  src="$(jq -r '.repo.afterSource // "tree"' "$latest/verdict.json")"
+  [ "$(jq -r '.repo.fingerprint // empty' "$latest/verdict.json")" = "$fp" ] || { echo "stale: $latest was run against a different tree"; return 1; }
+  [ "$src" = tree ] || { echo "not a receipt: $latest captured $src, not this tree"; return 1; }
+  "$ROOT/evals/check-verdict.sh" "$latest/verdict.json" >/dev/null || { echo "not a receipt: $latest failed its contract"; return 1; }
+  case "$v" in
+    pass|with-issues) echo "fresh: $latest ($v, grader $g)"; return 0 ;;
+    *) echo "current but $v: $latest — fix and re-run before handing off"; return 1 ;;
+  esac
 }
 
 cmd_baseline() {
   [ "${1:-}" = "accept" ] && [ -n "${2:-}" ] || die "usage: task-eval baseline accept <run dir>"
-  local run="$2" dst; dst="$(ctx_dir)/baselines/$(jq -r .pack "$run/verdict.json")"
+  local run="$2" dst pack v
   [ -f "$run/after/capture.json" ] || die "$run has no after/capture.json"
+  "$ROOT/evals/check-verdict.sh" "$run/verdict.json" >/dev/null || die "$run/verdict.json is missing or fails its contract"
+  pack="$(jq -r '.pack // empty' "$run/verdict.json")"; v="$(jq -r .verdict "$run/verdict.json")"
+  case "$pack" in ""|*/*|.*) die "$run/verdict.json names no usable pack" ;; esac
+  case "$v" in pass|with-issues) ;; *) die "won't promote a $v run to the baseline" ;; esac
+  dst="$(ctx_dir)/baselines/$pack"
   rm -rf "$dst.new"; mkdir -p "$(dirname "$dst")"; cp -R "$run/after" "$dst.new"
   rm -rf "$dst"; mv "$dst.new" "$dst"
   echo "baseline: $dst"
@@ -207,13 +304,13 @@ cmd_run() {
   local pack="design" cfg="" base="" before="default" goal="" out="" author="" gates_only=0 panel=0
   while [ $# -gt 0 ]; do
     case "$1" in
-      --pack) pack="$2"; shift 2 ;;
-      --config) cfg="$2"; shift 2 ;;
-      --base) base="$2"; shift 2 ;;
-      --before) before="$2"; shift 2 ;;
-      --goal) goal="$2"; shift 2 ;;
-      --out) out="$2"; shift 2 ;;
-      --author) author="$2"; shift 2 ;;
+      --pack) need --pack "${2:-}"; pack="$2"; shift 2 ;;
+      --config) need --config "${2:-}"; cfg="$2"; shift 2 ;;
+      --base) need --base "${2:-}"; base="$2"; shift 2 ;;
+      --before) need --before "${2:-}"; before="$2"; shift 2 ;;
+      --goal) need --goal "${2:-}"; goal="$2"; shift 2 ;;
+      --out) need --out "${2:-}"; out="$2"; shift 2 ;;
+      --author) need --author "${2:-}"; author="$2"; shift 2 ;;
       --gates-only) gates_only=1; shift ;;
       --panel) panel=1; shift ;;
       *) die "unknown option $1" ;;
@@ -221,19 +318,33 @@ cmd_run() {
   done
   [ -d "$PACKS/$pack" ] || die "no pack named $pack (have: $(for d in "$PACKS"/*/; do d="${d%/}"; printf '%s ' "${d##*/}"; done))"
   local top; top="$(repo_root || pwd)"; TOP="$top"
-  cfg="${cfg:-$top/evals/$pack.json}"
-  [ -f "$cfg" ] || die "no config at $cfg — copy $PACKS/$pack/config.example.json there and list your routes"
-  cfg="$(readlink -f "$cfg")"
+  # The project's committed config wins; a draft outside the tree (written by /verify while
+  # the project has none, so nothing lands in git status) is the fallback.
+  if [ -z "$cfg" ]; then
+    cfg="$top/evals/$pack.json"; [ -f "$cfg" ] || cfg="$(ctx_dir)/$pack.json"
+  fi
+  [ -f "$cfg" ] || die "no config at $top/evals/$pack.json or $(ctx_dir)/$pack.json — write a draft with: ~/.ai/task-eval example > $(ctx_dir)/$pack.json"
+  cfg="$(realpath_ "$cfg")"
   command -v node >/dev/null && command -v jq >/dev/null || die "needs node and jq"
   export NODE_PATH="${NODE_PATH:-$(npm root -g 2>/dev/null)}"
 
-  RUN="${out:-$(ctx_dir)/runs/$(date +%Y%m%d-%H%M%S)-$pack}"
+  # The pid keeps two runs started in the same second apart; the id still sorts by time.
+  RUN="${out:-$(ctx_dir)/runs/$(date +%Y%m%d-%H%M%S)-$$-$pack}"
   mkdir -p "$RUN"
   trap cleanup EXIT
   ensure_axe
 
-  # after: the working tree as it is now
-  if [ -z "$base" ]; then base="$(serve "$top" "$cfg")" || exit 2; fi
+  # after: the working tree as it is now, built first when the config says how, so a
+  # stale dist/ is never captured and stamped with this tree's fingerprint.
+  local after_src="tree" bcmd; bcmd="$(jq -r '.serve.build // empty' "$cfg")"
+  if [ -z "$base" ]; then
+    if [ -n "$bcmd" ]; then
+      ( cd "$top" && bash -c "$bcmd" ) >"$RUN/build-after.log" 2>&1 || die "serve.build failed in $top (see $RUN/build-after.log)"
+    fi
+    base="$(serve "$top" "$cfg")" || exit 2
+  else
+    after_src="external url $base"
+  fi
   node "$PACKS/$pack/capture.mjs" --config "$cfg" --base "$base" --out "$RUN" --label after || die "after capture crashed"
 
   # before: an approved baseline wins, then the default branch, unless told otherwise
@@ -243,48 +354,66 @@ cmd_run() {
   elif [ "$before" = "default" ]; then
     local db; db="$(default_branch)" || db=""
     if [ -n "$db" ] && git rev-parse --git-dir >/dev/null 2>&1; then
-      WT="$(mktemp -d "${TMPDIR:-/tmp}/task-eval-before.XXXXXX")"; rmdir "$WT"
+      WT_PARENT="$(mktemp -d "${TMPDIR:-/tmp}/task-eval-before.XXXXXX")"; WT="$WT_PARENT/tree"
+      [ "$(git rev-parse "$db")" = "$(git rev-parse HEAD)" ] && echo "task-eval: HEAD is the default branch ($db), so 'before' is the last commit and only uncommitted changes show as change" >&2
       if git worktree add --detach "$WT" "$db" >/dev/null 2>&1; then
         # A dev server needs dependencies the clean tree doesn't have; borrow the current ones.
         [ -d "$top/node_modules" ] && [ ! -e "$WT/node_modules" ] && ln -s "$top/node_modules" "$WT/node_modules"
-        local bcmd; bcmd="$(jq -r '.serve.build // empty' "$cfg")"
-        [ -n "$bcmd" ] && ( cd "$WT" && bash -c "$bcmd" ) >"$RUN/build-before.log" 2>&1
         local bbase
-        if bbase="$(serve "$WT" "$cfg")"; then
-          node "$PACKS/$pack/capture.mjs" --config "$cfg" --base "$bbase" --out "$RUN" --label before && before_src="default branch ($db @ $(git rev-parse --short "$db"))"
-        fi
-      else WT=""; fi
+        if [ -n "$bcmd" ] && ! ( cd "$WT" && bash -c "$bcmd" ) >"$RUN/build-before.log" 2>&1; then
+          echo "task-eval: serve.build failed on $db (see $RUN/build-before.log); no 'before' capture" >&2; before_src="failed: build on $db"
+        elif bbase="$(serve "$WT" "$cfg")"; then
+          if node "$PACKS/$pack/capture.mjs" --config "$cfg" --base "$bbase" --out "$RUN" --label before; then before_src="default branch ($db @ $(git rev-parse --short "$db"))"
+          else before_src="failed: capture on $db"; fi
+        else before_src="failed: serve on $db"; fi
+      else WT=""; before_src="failed: worktree for $db"; fi
     fi
   elif [ "$before" != "none" ]; then
     node "$PACKS/$pack/capture.mjs" --config "$cfg" --base "$before" --out "$RUN" --label before && before_src="$before"
   fi
 
   jq -n --arg name "$(repo_name)" --arg sha "$(git rev-parse --short HEAD 2>/dev/null)" --arg fp "$(fingerprint)" \
-        --arg src "$before_src" --arg goal "$goal" \
-        '{repo: {name: $name, sha: $sha, fingerprint: $fp}, beforeSource: $src, goal: (if $goal == "" then null else $goal end)}' > "$RUN/meta.json"
+        --arg src "$before_src" --arg asrc "$after_src" --arg goal "$goal" \
+        '{repo: {name: $name, sha: $sha, fingerprint: $fp, afterSource: $asrc}, beforeSource: $src, goal: (if $goal == "" then null else $goal end)}' > "$RUN/meta.json"
   # gates.mjs exits by verdict; the verdict itself is read back from verdict.json below.
   node "$PACKS/$pack/gates.mjs" --config "$cfg" --run "$RUN" --meta "$RUN/meta.json" >/dev/null || true
   [ -f "$RUN/verdict.json" ] || die "the $pack pack wrote no verdict.json"
 
   # Grade only work that got past the gates' evidence check; a blocked run has nothing to look at.
   if [ "$gates_only" = 0 ] && [ -f "$PACKS/$pack/grade.md" ] && [ "$(jq -r .verdict "$RUN/verdict.json")" != blocked ]; then
-    local fam specs spec n=0
+    local fam specs spec ok=0 want=1 why=""
+    [ "$panel" = 1 ] && want=2
     if fam="$(author_family "$author")"; then
       specs="$( { [ -n "${TASK_EVAL_GRADER:-}" ] && echo "$TASK_EVAL_GRADER" && echo "${TASK_EVAL_PANEL:-}"; } || graders_for "$fam")"
+      [ -n "$specs" ] || why="no grader is routed for author family $fam (use anthropic|google|openai|xai)"
+      # Try each in order until enough graders succeed: a missing or failing primary falls
+      # through to the next one instead of ending grading.
       while IFS= read -r spec; do
         [ -n "$spec" ] || continue
-        n=$((n+1)); [ "$n" -gt 1 ] && [ "$panel" = 0 ] && break
-        [ "$(family_of "${spec%%:*}" | tr '[:upper:]' '[:lower:]')" = "$fam" ] && { echo "task-eval: skipping $spec, same family as the author" >&2; continue; }
-        grade "$RUN" "$pack" "$spec" "$(echo "${fam:0:1}" | tr '[:lower:]' '[:upper:]')${fam:1}" || true
+        [ "$ok" -ge "$want" ] && break
+        [ "$(family_of "${spec%%:*}" "${spec#*:}" | tr '[:upper:]' '[:lower:]')" = "$fam" ] && { echo "task-eval: skipping $spec, same family as the author" >&2; continue; }
+        grade "$RUN" "$pack" "$spec" "$(echo "${fam:0:1}" | tr '[:lower:]' '[:upper:]')${fam:1}" && ok=$((ok+1))
       done <<<"$specs"
-      [ "$(jq -r .graderStatus "$RUN/verdict.json")" = ran ] || { local t; t="$(mktemp)"; jq '.graderStatus = "failed"' "$RUN/verdict.json" > "$t" && mv "$t" "$RUN/verdict.json"; }
+      [ "$ok" -gt 0 ] || why="${why:-every grader failed or was skipped (see stderr above)}"
     else
-      echo "task-eval: author model family unknown; pass --author to get a cross-vendor grade" >&2
+      why="author model family unknown; pass --author anthropic|google|openai|xai"
+    fi
+    # Grading is advisory, but an ungraded run never reads as a clean pass: it drops to
+    # with-issues and says why, so the TASK_EVAL line and the receipt both show it.
+    if [ "$ok" = 0 ]; then
+      echo "task-eval: no cross-vendor grade: $why" >&2
+      local t; t="$(mktemp)"
+      jq --arg why "$why" '.graderStatus = "failed" | .graderNote = $why | if .verdict == "pass" then .verdict = "with-issues" else . end' "$RUN/verdict.json" > "$t" && mv "$t" "$RUN/verdict.json"
     fi
   fi
-  "$ROOT/evals/check-verdict.sh" "$RUN/verdict.json" >/dev/null || { echo "task-eval: verdict.json failed its contract:" >&2; "$ROOT/evals/check-verdict.sh" "$RUN/verdict.json" >&2; }
-  node "$PACKS/$pack/report.mjs" --run "$RUN" >/dev/null
+  local invalid=0
+  if ! "$ROOT/evals/check-verdict.sh" "$RUN/verdict.json" >"$RUN/contract.txt" 2>&1; then
+    invalid=1; echo "task-eval: verdict.json failed its contract:" >&2; cat "$RUN/contract.txt" >&2
+  fi
+  node "$PACKS/$pack/report.mjs" --run "$RUN" >/dev/null || echo "task-eval: report.mjs failed" >&2
   echo "report: $RUN/report.html"
+  # A contract-invalid verdict is never reported as its claimed verdict.
+  if [ "$invalid" = 1 ]; then result_line "$RUN" | sed 's/ verdict=[a-z-]* / verdict=invalid /'; return 2; fi
   result_line "$RUN"
   case "$(jq -r .verdict "$RUN/verdict.json")" in pass|with-issues) return 0 ;; blocked) return 3 ;; *) return 1 ;; esac
 }
@@ -292,7 +421,7 @@ cmd_run() {
 case "${1:-}" in
   run) shift; cmd_run "$@" ;;
   detect) shift; cmd_detect "$@" ;;
-  example) shift; p="design"; [ "${1:-}" = "--pack" ] && p="$2"; cat "$PACKS/$p/config.example.json" || die "no example for pack $p" ;;
+  example) shift; p="design"; [ "${1:-}" = "--pack" ] && { need --pack "${2:-}"; p="$2"; }; cat "$PACKS/$p/config.example.json" || die "no example for pack $p" ;;
   receipt) shift; cmd_receipt "$@" ;;
   baseline) shift; cmd_baseline "$@" ;;
   -h|--help|"") sed -n '2,20p' "$SELF" | sed 's/^# \{0,1\}//' ;;

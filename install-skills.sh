@@ -210,8 +210,9 @@ install_task_eval_cli() {
   src="$DIR/evals/task-eval.sh"
   [ -x "$src" ] || return 0
   mkdir -p "$HOME/.ai"
-  if [ -e "$dest" ] && { [ ! -L "$dest" ] || ! readlink "$dest" | grep -q 'evals/task-eval\.sh$'; }; then
-    echo "  conflict: $dest exists and is not this repo's task-eval link — left untouched"; return 0
+  # -L too: a dangling foreign symlink is still someone else's file.
+  if { [ -e "$dest" ] || [ -L "$dest" ]; } && { [ ! -L "$dest" ] || ! readlink "$dest" | grep -q 'evals/task-eval\.sh$'; }; then
+    note_conflict "$dest" "is not this repo's task-eval link"; return 0
   fi
   [ "$(readlink "$dest" 2>/dev/null)" = "$src" ] && { echo "  ok ~/.ai/task-eval (up to date)"; return 0; }
   ln -sfn "$src" "$dest" && echo "  linked ~/.ai/task-eval -> $src"

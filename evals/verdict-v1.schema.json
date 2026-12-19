@@ -49,6 +49,9 @@
           "sawScreenshots": { "type": "boolean" },
           "verdict": { "enum": ["pass", "with-issues", "fail"] },
           "overallScore": { "type": ["number", "null"] },
+          "imagesShown": { "type": "integer", "description": "images passed to the grader" },
+          "imagesTotal": { "type": "integer", "description": "images there were to pass (touched after shots + their diffs)" },
+          "unsourcedFindings": { "type": "array", "description": "findings whose ref couldn't be tied to a screenshot, gate or file:line; kept, and a blocker here still rules out pass" },
           "findings": {
             "type": "array",
             "items": {
@@ -62,6 +65,8 @@
     },
     "graderStatus": { "enum": ["not-run", "ran", "failed"] },
     "verdict": { "enum": ["pass", "with-issues", "fail", "blocked"] },
-    "blockedReason": { "type": ["string", "null"] }
+    "blockedReason": { "type": ["string", "null"] },
+    "graderNote": { "type": "string", "description": "why no cross-vendor grade was recorded" },
+    "notes": { "type": "array", "items": { "type": "string" } }
   }
 }

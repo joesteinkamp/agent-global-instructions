@@ -22,7 +22,7 @@
     "screenshots": []
   },
   "gates": {
-    "passed": 7,
+    "passed": 6,
     "failed": 0,
     "warned": 0,
     "skipped": 1,
@@ -42,10 +42,38 @@
         "hard": true
       },
       {
+        "id": "G-03",
+        "name": "console-clean",
+        "status": "pass",
+        "detail": "fixture",
+        "hard": true
+      },
+      {
+        "id": "G-04",
+        "name": "first-party-requests",
+        "status": "pass",
+        "detail": "fixture",
+        "hard": true
+      },
+      {
+        "id": "G-05",
+        "name": "reduced-motion",
+        "status": "pass",
+        "detail": "fixture",
+        "hard": true
+      },
+      {
         "id": "G-06",
         "name": "no-horizontal-overflow",
         "status": "pass",
         "detail": "ok",
+        "hard": true
+      },
+      {
+        "id": "G-07",
+        "name": "undeclared-regression",
+        "status": "pass",
+        "detail": "fixture",
         "hard": true
       },
       {

@@ -17,6 +17,11 @@
 //   G-06 no-horizontal-overflow no page wider than the viewport on a touched route
 //   G-07 undeclared-regression  untouched routes changed by under the threshold
 //   G-08 token-drift            (warn) computed values on the DESIGN.json scale: not built in v1
+//   G-09 clipped-content        (warn) text or controls cut off at the right edge of a touched
+//                               route even though the page itself doesn't scroll sideways
+//
+// Missing evidence is "blocked", never a silent pass: no screenshots (G-01), or no axe
+// (G-02 can't run).
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,6 +31,7 @@ const { chromium } = require('playwright');
 
 const A = {};
 for (let i = 2; i < process.argv.length; i++) if (process.argv[i].startsWith('--')) A[process.argv[i].slice(2)] = process.argv[++i];
+for (const k of ['config', 'run']) if (!A[k]) { console.error(`gates.mjs: --${k} is required`); process.exit(2); }
 const cfg = JSON.parse(fs.readFileSync(A.config, 'utf8'));
 const RUN = A.run;
 const read = (p) => (fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')) : null);
@@ -96,12 +102,15 @@ const gate = (id, name, status, detail, hard = true) => R.push({ id, name, statu
   const have = new Set(ok.map((s) => `${s.route}@${s.breakpoint}/${s.state}`));
   const missing = expected.filter((e) => !have.has(e));
   const errs = shots.filter((s) => s.error).map((s) => `${s.id}: ${s.error}`);
-  gate('G-01', 'evidence-completeness', expected.length && !missing.length ? 'pass' : 'fail',
-    !expected.length ? 'the config lists no routes' : missing.length ? `missing ${missing.length}/${expected.length}: ${missing.slice(0, 4).join(', ')}${errs.length ? ' — ' + errs.slice(0, 2).join('; ') : ''}` : `${ok.length}/${expected.length} screenshots`);
+  // Two routes with one name would share screenshot ids and mask each other's errors.
+  const names = routes.map((r) => r.name || r.path);
+  const dups = [...new Set(names.filter((n, i) => names.indexOf(n) !== i))];
+  gate('G-01', 'evidence-completeness', expected.length && !missing.length && !dups.length && !errs.length ? 'pass' : 'fail',
+    !expected.length ? 'the config lists no routes' : dups.length ? `route names must be unique: ${dups.join(', ')}` : errs.length && !missing.length ? `${errs.length} shot(s) errored: ${errs.slice(0, 2).join('; ')}` : missing.length ? `missing ${missing.length}/${expected.length}: ${missing.slice(0, 4).join(', ')}${errs.length ? ' — ' + errs.slice(0, 2).join('; ') : ''}` : `${ok.length}/${expected.length} screenshots`);
 }
 // G-02
 {
-  if (!after?.axeAvailable) gate('G-02', 'accessibility-floor', 'warn', 'axe-core was not available, so accessibility was not checked', false);
+  if (!after?.axeAvailable) gate('G-02', 'accessibility-floor', 'fail', 'axe-core was not available, so accessibility could not be checked: the run is blocked, not passed');
   else {
     const bad = [];
     for (const s of shots) if (isTouched(s.route)) for (const v of s.axe || []) if (v.impact === 'serious' || v.impact === 'critical') bad.push(`${s.id}: ${v.id} (${v.impact}, ${v.nodes} node${v.nodes === 1 ? '' : 's'}) ${v.targets[0] || ''}`);
@@ -111,13 +120,18 @@ const gate = (id, name, status, detail, hard = true) => R.push({ id, name, statu
 }
 // G-03
 {
-  const errs = shots.flatMap((s) => s.consoleErrors.map((e) => `${s.id}: ${e}`));
+  // The reduced-motion reload replays the page, so the same error can be logged twice.
+  const errs = [...new Set(shots.flatMap((s) => s.consoleErrors.map((e) => `${s.id}: ${e}`)))];
   gate('G-03', 'console-clean', errs.length ? 'fail' : 'pass', errs.length ? `${errs.length} error(s): ${errs.slice(0, 3).join(' | ')}` : 'no console errors');
 }
 // G-04
 {
   const reqs = [...new Set(shots.flatMap((s) => s.failedRequests.map((e) => `${s.route}: ${e}`)))];
-  gate('G-04', 'first-party-requests', reqs.length ? 'fail' : 'pass', reqs.length ? reqs.slice(0, 4).join(' | ') : 'no failed first-party requests');
+  const cross = [...new Set(shots.flatMap((s) => (s.crossOriginFailures || []).map((e) => `${s.route}: ${e}`)))];
+  // A failed third-party request is reported but doesn't fail the gate: list the app's own
+  // API origins under "apiOrigins" in the config to make theirs count.
+  const xs = cross.length ? ` (+${cross.length} cross-origin: ${cross.slice(0, 2).join(' | ')}; list API origins in "apiOrigins" to gate them)` : '';
+  gate('G-04', 'first-party-requests', reqs.length ? 'fail' : cross.length ? 'warn' : 'pass', reqs.length ? reqs.slice(0, 4).join(' | ') + xs : 'no failed first-party requests' + xs);
 }
 // G-05
 {
@@ -134,14 +148,27 @@ const gate = (id, name, status, detail, hard = true) => R.push({ id, name, statu
   if (!before) gate('G-07', 'undeclared-regression', 'warn', 'no "before" capture, so regressions on untouched routes were not checked', false);
   else if (!anyTouched) gate('G-07', 'undeclared-regression', 'warn', 'no route is marked "touched": every route counts as touched, so nothing is checked for undeclared change', false);
   else {
-    const reg = shots.filter((s) => !isTouched(s.route) && diffs[s.id] && (diffs[s.id].pct > threshold || diffs[s.id].sizeChanged));
-    gate('G-07', 'undeclared-regression', reg.length ? 'fail' : 'pass', reg.length ? reg.slice(0, 4).map((s) => `${s.id}: ${diffs[s.id].pct}% changed${diffs[s.id].sizeChanged ? ', size changed' : ''}`).join(' | ') : `untouched routes changed ≤ ${threshold}%`);
+    // A height change counts only past a few pixels: webfont timing alone can move a page 1px.
+    const grew = (s) => { const b = before.shots.find((x) => x.id === s.id); return b && b.pageSize && s.pageSize && Math.abs(b.pageSize.h - s.pageSize.h) > (cfg.sizeTolerancePx ?? 8); };
+    const untouched = shots.filter((s) => !isTouched(s.route) && !s.error);
+    const reg = untouched.filter((s) => diffs[s.id] && (diffs[s.id].pct > threshold || (diffs[s.id].sizeChanged && grew(s))));
+    const undiffed = untouched.filter((s) => !diffs[s.id]);
+    const tail = undiffed.length ? ` — ${undiffed.length} untouched shot(s) had no "before" twin to diff: ${undiffed.slice(0, 3).map((s) => s.id).join(', ')}` : '';
+    gate('G-07', 'undeclared-regression', reg.length ? 'fail' : undiffed.length ? 'warn' : 'pass',
+      (reg.length ? reg.slice(0, 4).map((s) => `${s.id}: ${diffs[s.id].pct}% changed${diffs[s.id].sizeChanged && grew(s) ? ', height changed' : ''}`).join(' | ') : `untouched routes changed ≤ ${threshold}%`) + tail);
   }
 }
 gate('G-08', 'token-drift', 'skip', 'not built in v1', false);
+// G-09
+{
+  const c = shots.filter((s) => isTouched(s.route) && s.clippedElements && s.clippedElements.length);
+  gate('G-09', 'clipped-content', c.length ? 'warn' : 'pass', c.length ? c.slice(0, 4).map((s) => `${s.id}: ${s.clippedElements.slice(0, 3).join(', ')}`).join(' | ') : 'nothing cut off at the right edge on touched routes', false);
+}
+const trunc = shots.filter((s) => s.truncated);
 
 const hardFail = R.some((g) => g.hard && g.status === 'fail');
-const verdict = !shots.length || R[0].status === 'fail' ? 'blocked' : hardFail ? 'fail' : 'pass';
+const noAxe = !after?.axeAvailable;
+const verdict = !shots.length || R[0].status === 'fail' || noAxe ? 'blocked' : hardFail ? 'fail' : 'pass';
 const v = {
   schemaVersion: 1,
   pack: 'design',
@@ -159,7 +186,8 @@ const v = {
   graders: [],
   graderStatus: 'not-run',
   verdict,
-  blockedReason: verdict === 'blocked' ? (R[0].detail || 'no screenshots') : null,
+  blockedReason: verdict === 'blocked' ? (R[0].status === 'fail' || !shots.length ? R[0].detail || 'no screenshots' : R.find((g) => g.id === 'G-02').detail) : null,
+  notes: trunc.length ? [`${trunc.length} full-page shot(s) cut at ${16000}px tall (canvas limit): ${trunc.slice(0, 3).map((s) => s.id).join(', ')}`] : [],
 };
 fs.writeFileSync(path.join(RUN, 'verdict.json'), JSON.stringify(v, null, 2));
 const hard = R.filter((g) => g.hard);

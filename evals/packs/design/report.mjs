@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const i = process.argv.indexOf('--run');
+if (i < 0 || !process.argv[i + 1]) { console.error('report.mjs: --run <run dir> is required'); process.exit(2); }
 const RUN = process.argv[i + 1];
 const v = JSON.parse(fs.readFileSync(path.join(RUN, 'verdict.json'), 'utf8'));
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -46,7 +47,7 @@ ${v.goal ? `<p><b>Goal:</b> ${esc(v.goal)}</p>` : ''}
 <h2>Gates</h2><table><tr><th>ID</th><th>Gate</th><th>Status</th><th>Detail</th></tr>
 ${v.gates.results.map((g) => `<tr><td>${esc(g.id)}</td><td>${esc(g.name)}${g.hard ? '' : ' <span class="muted">(advisory)</span>'}</td><td class="${tone[g.status]}"><b>${esc(g.status)}</b></td><td>${esc(g.detail)}</td></tr>`).join('')}
 </table>
-${(v.graders || []).map((gr) => `<h2>Grader: ${esc(gr.vendor)} · ${esc(gr.model)}</h2><p><b>${esc(gr.verdict)}</b>${gr.overallScore != null ? ` · ${gr.overallScore}/100` : ''}</p><ul>${(gr.findings || []).map((f) => `<li><b>${esc(f.severity)}</b> ${esc(f.title)} <span class="muted">(${esc(f.evidence?.ref)})</span> ${esc(f.fix || '')}</li>`).join('')}</ul>`).join('')}
+${(v.graders || []).map((gr) => `<h2>Grader: ${esc(gr.cli)} · ${esc(gr.model)} <span class="muted">(${esc(gr.family)}; saw ${esc(gr.imagesShown ?? '?')}/${esc(gr.imagesTotal ?? '?')} images)</span></h2><p><b>${esc(gr.verdict)}</b>${gr.overallScore != null ? ` · ${gr.overallScore}/100` : ''}</p><ul>${Object.entries(gr.dimensions || {}).map(([k, d]) => `<li>${esc(k)}: <b>${esc(d?.score)}</b> ${esc(d?.evidence || '')}</li>`).join('')}</ul><ul>${(gr.findings || []).map((f) => `<li><b>${esc(f.severity)}</b> ${esc(f.title)} <span class="muted">(${esc(f.evidence?.ref)})</span> ${esc(f.fix || '')}</li>`).join('')}${(gr.unsourcedFindings || []).map((f) => `<li><b>${esc(f.severity)}</b> ${esc(f.title)} <span class="muted">(unsourced: ${esc(f.evidence?.ref)})</span></li>`).join('')}</ul>`).join('')}${v.graderNote ? `<p class="warn">No cross-vendor grade: ${esc(v.graderNote)}</p>` : ''}
 <h2>Screenshots</h2>${rows}
 </main></body></html>`;
 fs.writeFileSync(path.join(RUN, 'report.html'), html);

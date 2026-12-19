@@ -37,15 +37,24 @@ const breakpoints = cfg.breakpoints?.length ? cfg.breakpoints : [390, 768, 1280]
 const height = cfg.viewportHeight || 900;
 const base = String(A.base).replace(/\/$/, '');
 const baseOrigin = new URL(base).origin;
+// "First party" is the app's origin plus any API origins the config lists (a frontend on
+// :5173 talking to :4000 is still the app). Compared by URL origin, never string prefix.
+const firstParty = new Set([baseOrigin, ...(cfg.apiOrigins || []).map((o) => new URL(o).origin)]);
+const originOf = (u) => { try { return new URL(u).origin; } catch { return ''; } };
+// Requests the config expects to fail (an error-state route, a mocked 500), as regexes on the path.
+const expectFail = (cfg.expectFailedRequests || []).map((r) => new RegExp(r));
+const MAX_H = 16000; // CSS px: past this, DSF 2 exceeds Chromium's canvas limit when diffing
 const states = cfg.states || {};
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'root';
 
+// A state is a list of steps. "force": true on a click or hover skips Playwright's
+// wait for a stable element (a CTA that keeps animating never becomes stable).
 // A state is a list of steps. Kept deliberately small: anything richer belongs in
 // the project's own test suite, not in a screenshot recipe.
 async function runSteps(page, steps = []) {
   for (const s of steps) {
-    if (s.click) await page.locator(s.click).first().click({ timeout: 5000 });
-    else if (s.hover) await page.locator(s.hover).first().hover({ timeout: 5000 });
+    if (s.click) await page.locator(s.click).first().click({ timeout: 5000, force: !!s.force });
+    else if (s.hover) await page.locator(s.hover).first().hover({ timeout: 5000, force: !!s.force });
     else if (s.focus) await page.locator(s.focus).first().focus({ timeout: 5000 });
     else if (s.fill) await page.locator(s.fill).first().fill(String(s.value ?? ''), { timeout: 5000 });
     else if (s.press) await page.keyboard.press(s.press);
@@ -65,20 +74,29 @@ try {
       for (const st of routeStates) {
         const id = `${slug(route.name || route.path)}-${bp}-${slug(st)}`;
         const shot = { id, route: route.name || route.path, path: route.path, breakpoint: bp, state: st, file: `shots/${id}.png`, consoleErrors: [], failedRequests: [], axe: null, motionUnderReducedMotion: null, error: null };
-        const ctx = await browser.newContext({ viewport: { width: bp, height }, deviceScaleFactor: 2 });
+        // bypassCSP: axe is injected as a script, which a strict script-src would block.
+        const ctx = await browser.newContext({ viewport: { width: bp, height }, deviceScaleFactor: 2, bypassCSP: true });
         const page = await ctx.newPage();
         // A failed load is logged as a console error too; G-04 reports it with its URL,
         // so it isn't counted twice here.
+        shot.crossOriginFailures = [];
         page.on('console', (m) => { if (m.type() === 'error' && !/^Failed to load resource/.test(m.text())) shot.consoleErrors.push(m.text().slice(0, 300)); });
         page.on('pageerror', (e) => shot.consoleErrors.push('uncaught: ' + String(e.message).slice(0, 300)));
+        const record = (u, what) => {
+          const o = originOf(u); const rel = o ? u.slice(o.length) || '/' : u;
+          if (expectFail.some((re) => re.test(rel))) return;
+          if (firstParty.has(o)) shot.failedRequests.push(`${what} ${o === baseOrigin ? rel : u}`);
+          else shot.crossOriginFailures.push(`${what} ${u.slice(0, 200)}`);
+        };
         page.on('response', (r) => {
-          const u = r.url();
           // The browser asks for /favicon.ico on its own; a page that declares no icon isn't broken.
-          if (r.status() >= 400 && u.startsWith(baseOrigin) && new URL(u).pathname !== '/favicon.ico') shot.failedRequests.push(`${r.status()} ${u.slice(baseOrigin.length) || '/'}`);
+          if (r.status() >= 400 && !(originOf(r.url()) === baseOrigin && new URL(r.url()).pathname === '/favicon.ico')) record(r.url(), String(r.status()));
         });
-        page.on('requestfailed', (r) => { if (r.url().startsWith(baseOrigin)) shot.failedRequests.push(`failed ${r.url().slice(baseOrigin.length)}`); });
+        page.on('requestfailed', (r) => record(r.url(), 'failed'));
         try {
-          await page.goto(base + route.path, { waitUntil: 'load', timeout: 30000 });
+          const rp = String(route.path || '/');
+          await page.goto(base + (rp.startsWith('/') ? rp : '/' + rp), { waitUntil: 'load', timeout: 30000 });
+          await page.evaluate(() => document.fonts && document.fonts.ready).catch(() => {});
           await page.waitForTimeout(cfg.settleMs ?? 300);
           // Scroll through once so lazy-loaded and scroll-revealed content renders before a
           // full-page shot; otherwise the shot shows blank sections a real visitor never sees.
@@ -93,12 +111,13 @@ try {
             });
             await page.waitForTimeout(cfg.settleMs ?? 300);
           }
-          if (st !== 'default') {
-            if (!states[st]) throw new Error(`state "${st}" is not defined in the config's states`);
-            await runSteps(page, states[st]);
-            await page.waitForTimeout(150);
-          }
-          await page.screenshot({ path: path.join(OUT, shot.file), fullPage: cfg.fullPage !== false, animations: 'disabled', caret: 'hide' });
+          // "default" may carry setup steps too (dismiss a cookie banner); other states must exist.
+          if (st !== 'default' && !states[st]) throw new Error(`state "${st}" is not defined in the config's states`);
+          if (states[st]) { await runSteps(page, states[st]); await page.waitForTimeout(150); }
+          const full = cfg.fullPage !== false;
+          const docH = await page.evaluate(() => document.documentElement.scrollHeight);
+          shot.truncated = full && docH > MAX_H ? docH : null;
+          await page.screenshot({ path: path.join(OUT, shot.file), fullPage: full && docH <= MAX_H, clip: full && docH > MAX_H ? { x: 0, y: 0, width: bp, height: MAX_H } : undefined, animations: 'disabled', caret: 'hide' });
           if (AXE) {
             await page.evaluate(AXE);
             shot.axe = await page.evaluate(async () => {
@@ -106,32 +125,45 @@ try {
               return r.violations.map((v) => ({ id: v.id, impact: v.impact, help: v.help, nodes: v.nodes.length, targets: v.nodes.slice(0, 3).map((n) => n.target.join(' ')) }));
             });
           }
-          // Reduced motion: re-render with the preference and count elements that
-          // still have a running transition or animation.
+          // Reduced motion: reload with the preference, replay the default state, and count
+          // animations that are actually running and move something. A declared-but-idle
+          // transition (Tailwind's `transition`) is not motion, and neither is a color or
+          // opacity fade (WCAG 2.3.3). Hover-triggered transitions are replayed by the state.
           await page.emulateMedia({ reducedMotion: 'reduce' });
-          await page.waitForTimeout(100);
+          await page.reload({ waitUntil: 'load', timeout: 30000 });
+          if (states[st]) await runSteps(page, states[st]).catch(() => {});
+          await page.waitForTimeout(150);
           shot.motionUnderReducedMotion = await page.evaluate(() => {
+            const MOVES = /^(transform|translate|rotate|scale|top|left|right|bottom|inset|margin|padding|width|height|max-height|max-width|offset|scroll)/;
             const out = [];
-            const walk = (root) => {
-              for (const el of root.querySelectorAll('*')) {
-                const s = getComputedStyle(el);
-                // Only movement counts: a color or opacity fade isn't motion (WCAG 2.3.3).
-                const props = s.transitionProperty.split(',').map((x) => x.trim());
-                const durs = s.transitionDuration.split(',').map((d) => parseFloat(d));
-                const MOVES = /^(all|transform|translate|rotate|scale|top|left|right|bottom|inset|margin|padding|width|height|max-height|offset|scroll)/;
-                const tr = props.some((p, i) => MOVES.test(p) && (durs[i % durs.length] || 0) > 0.01);
-                const an = s.animationName !== 'none' && s.animationDuration.split(',').some((d) => parseFloat(d) > 0.01) && s.animationPlayState !== 'paused';
-                if (tr || an) out.push((el.id ? '#' + el.id : el.localName) + (an ? ' (animation)' : ' (transition)'));
-                if (el.shadowRoot) walk(el.shadowRoot);
-              }
-            };
-            walk(document);
-            const waapi = document.getAnimations ? document.getAnimations().filter((a) => a.playState === 'running').length : 0;
-            return { count: out.length + waapi, sample: out.slice(0, 5), waapiRunning: waapi };
+            for (const a of document.getAnimations ? document.getAnimations() : []) {
+              if (a.playState !== 'running') continue;
+              const t = a.effect && a.effect.getTiming ? a.effect.getTiming() : {};
+              if ((Number(t.duration) || 0) <= 10 && t.iterations !== Infinity) continue;
+              const kf = a.effect && a.effect.getKeyframes ? a.effect.getKeyframes() : [];
+              const props = a.transitionProperty ? [a.transitionProperty] : [...new Set(kf.flatMap((k) => Object.keys(k)))];
+              if (!props.some((p) => MOVES.test(p.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase())))) continue;
+              const el = a.effect && a.effect.target;
+              const who = el ? (el.id ? '#' + el.id : el.localName + (el.classList && el.classList[0] ? '.' + el.classList[0] : '')) : '?';
+              out.push(`${who} (${a.animationName || a.transitionProperty || 'waapi'})`);
+            }
+            return { count: out.length, sample: out.slice(0, 5), waapiRunning: out.length };
           });
+          await page.emulateMedia({ reducedMotion: 'no-preference' });
           const size = await page.evaluate(() => ({ w: document.documentElement.scrollWidth, h: document.documentElement.scrollHeight }));
           shot.horizontalOverflow = size.w > bp + 1;
           shot.pageSize = size;
+          // Content cut off at the viewport edge even when overflow-x:hidden keeps the page
+          // from scrolling: visible text or controls whose box crosses the right edge.
+          shot.clippedElements = await page.evaluate((vw) => {
+            const out = [];
+            for (const el of document.querySelectorAll('a,button,input,select,textarea,label,h1,h2,h3,h4,p,li,img,[role=button]')) {
+              const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
+              if (!r.width || !r.height || s.visibility === 'hidden' || s.display === 'none' || Number(s.opacity) === 0) continue;
+              if (r.right > vw + 1 && r.left < vw) out.push((el.id ? '#' + el.id : el.localName) + ` (${Math.round(r.right)}px)`);
+            }
+            return out.slice(0, 8);
+          }, bp);
         } catch (e) {
           shot.error = String(e.message).split('\n')[0].slice(0, 300);
         }

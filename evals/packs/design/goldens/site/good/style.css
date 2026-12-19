@@ -11,3 +11,7 @@ main { max-width:720px; margin:0 auto; padding:24px 20px; }
 
 header a { transition: color .2s; }
 header a:hover { color: #084a8c; }
+
+/* Guard (G-05): a declared but idle transform transition, Tailwind-style, with no
+   reduced-motion override. Nothing moves, so it must not fail. */
+.card { transition: transform .2s; }

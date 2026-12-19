@@ -98,6 +98,10 @@ if [ -n "$ui_files" ] && [ "$lines" -ge "$ui_min_lines" ]; then
   # A design eval run (~/.ai/task-eval, which /verify runs) counts as the same evidence.
   for r in "$HOME/.ai-context/$repo_name-verify"/*/report.html "$HOME/.ai-context/$repo_name-evals"/runs/*/verdict.json; do
     [ -e "$r" ] || continue
+    # A blocked, failed, empty or unreadable eval run is not evidence the UI was checked.
+    case "$r" in *.json)
+      grep -Eq '"verdict": *"(pass|with-issues)"' "$r" 2>/dev/null || continue ;;
+    esac
     if [ -z "$report" ] || [ "$r" -nt "$report" ]; then report="$r"; fi
   done
   stale=1
