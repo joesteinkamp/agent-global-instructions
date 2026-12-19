@@ -1,6 +1,6 @@
 # Plan — task evals, starting with design work
 
-Status: **Round 1 answered (2026-12-19); waiting on the rival draft diff.**
+Status: **Round 1 answered and the rival draft folded in (2026-12-19). Two divergences go to Joe in round 2.**
 
 ## Decisions (Joe, /grill-me round 1, 2026-12-19)
 
@@ -169,3 +169,57 @@ in CI. The grader golden (does the model catch the clipping?) is `--live` only.
 - The grader rates the bad golden at or above the good one (live run).
 - On a real project the capture is so slow or flaky that agents skip it.
   Measure the time and the flake rate on two runs.
+
+## Rival draft (agy, Gemini 4 Neon medium), diffed 2026-12-19
+
+Full text: `~/.ai-context/agent-global-instructions-task-evals/agents/agy-rival.md`.
+It was written independently, without seeing this plan.
+
+**Where it agrees:** the harness ships the engine, baselines are machine-local,
+`/verify` invokes it with no new slash command, gates are deterministic, the
+grader is cross-vendor, goldens are separate, and CI stays secret-free.
+
+**Adopted from it** (none of these change a round-1 decision):
+
+- **A generic engine plus packs.** `evals/task-eval.sh run --pack design`
+  (installed as `~/.ai/task-eval`), `lib/detect-pack.sh` picks the pack from the
+  diff, and packs live under `evals/packs/<name>/`. Adding pack #2 must not touch
+  the engine; that's a falsifier.
+- **A `verdict.json` contract** with `schemaVersion`, validated by
+  `contracts/check-task-eval.sh` (bash + jq, the same pattern as
+  `check-model-catalog.sh`). Invariants: no screenshots means the verdict can
+  only be `blocked`; a grader that didn't see the images is rejected; a failed
+  hard gate can't sit under a `pass`; every finding cites a screenshot ID, a gate
+  ID or `file:line`.
+- **One result line for `/goal` and `/loop`:** `TASK_EVAL pack=design
+  verdict=pass|with-issues|fail|blocked gates=N/M screenshots=N score=…
+  grader=… run=<dir>`.
+- **Close verify's escape hatch.** For UI work, "grade the UX from the code
+  instead" goes away, and no screenshots means `blocked`.
+- **`--gates-only`** for fast fix loops before spending a grader.
+- **A pre-phase-2 probe: can each CLI actually see a PNG headless?** A grader
+  that silently drops the image would rubber-stamp everything. Golden: a
+  390px-crush screenshot it must catch.
+- **CI split.** Main `ci.yml` stays bash + jq: schemas, contract fixtures, mock
+  verdicts and anchors. The browser goldens run locally (`--with-browser`) and
+  optionally in a separate workflow, because `ci.yml` installs no Node or
+  Playwright today and also runs on macOS. *This replaces "goldens in
+  test.sh/CI" in Done-when #2.*
+
+**Divergences for Joe (round 2):**
+
+1. **A PR-time block.** The rival recommends that `guard-bash.sh` block `gh pr
+   create` / `git push` when UI files changed with no fresh receipt (escape:
+   `DESIGN_EVAL_SKIP=1`). It's the only enforcement that also reaches agy, which
+   has no Stop hook. Round-1 decision 2 said *no hard block*, so this stays out
+   unless Joe changes it.
+2. **Grader topology.** One cross-vendor grader by default, plus `--panel` (two
+   vendors) for new flows and `/goal` loops. My draft had one grader only.
+
+## Phases
+
+1. Contracts + engine skeleton + capture + deterministic gates + browser goldens.
+2. The multimodal probe, then the grader + calibration goldens.
+3. Wiring: `/verify` text, a template bullet + BEH anchor, the quality-nudge
+   hook, `install.sh`, examples.
+4. Dogfood on real design work, then choose pack #2 from what actually comes up.
