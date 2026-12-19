@@ -99,10 +99,12 @@ if [ -n "$ui_files" ] && [ "$lines" -ge "$ui_min_lines" ]; then
   for r in "$HOME/.ai-context/$repo_name-verify"/*/report.html "$HOME/.ai-context/$repo_name-evals"/runs/*/verdict.json; do
     [ -e "$r" ] || continue
     # A blocked, failed, empty or unreadable eval run is not evidence the UI was checked.
-    # The top-level verdict only (a grader's nested verdict doesn't count), and never a
-    # run whose verdict failed its contract.
+    # The same bar as `task-eval receipt`: a passing top-level verdict (a grader's nested
+    # verdict doesn't count), a valid contract, a grader that ran (not --gates-only), and a
+    # capture of this tree (not an outside --base URL).
     case "$r" in *.json)
-      jq -e '(.verdict == "pass" or .verdict == "with-issues") and (.contractErrors // [] | length) == 0' "$r" >/dev/null 2>&1 || continue ;;
+      jq -e '(.verdict == "pass" or .verdict == "with-issues") and (.contractErrors // [] | length) == 0
+             and .graderStatus != "not-run" and ((.repo.afterSource // "tree") == "tree")' "$r" >/dev/null 2>&1 || continue ;;
     esac
     if [ -z "$report" ] || [ "$r" -nt "$report" ]; then report="$r"; fi
   done

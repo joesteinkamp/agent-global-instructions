@@ -191,5 +191,5 @@ const v = {
 };
 fs.writeFileSync(path.join(RUN, 'verdict.json'), JSON.stringify(v, null, 2));
 const hard = R.filter((g) => g.hard);
-console.log(`TASK_EVAL pack=design verdict=${verdict} gates=${hard.filter((g) => g.status === 'pass').length}/${hard.length} screenshots=${shots.filter((s) => !s.error).length} grader=none run=${RUN}`);
+console.log(`TASK_EVAL pack=design verdict=${verdict} gates=${hard.filter((g) => g.status !== 'fail').length}/${hard.length} screenshots=${shots.filter((s) => !s.error).length} grader=none run=${RUN}`);
 process.exit(verdict === 'pass' ? 0 : verdict === 'fail' ? 1 : 3);

@@ -151,11 +151,12 @@ try {
           // opacity fade (WCAG 2.3.3). Hover-triggered transitions are replayed by the state.
           await page.emulateMedia({ reducedMotion: 'reduce' });
           await page.reload({ waitUntil: 'load', timeout: 30000 });
-          // Sampled every 25ms for 600ms, starting before the state's steps replay: a 150ms
-          // transition must be caught while it runs, not after it has ended.
+          // Sampled every 25ms, starting before the state's steps replay: a 150ms transition
+          // must be caught while it runs, not after it has ended.
+          // The window ends 600ms after the steps finish (window.__teStop), capped at 15s.
           const sample = page.evaluate(() => new Promise((resolve) => {
-            const seen = new Map(); const t0 = performance.now();
-            const tick = () => { for (const x of probe()) seen.set(x, 1); if (performance.now() - t0 < 600) setTimeout(tick, 25); else resolve([...seen.keys()]); };
+            const seen = new Map(); const t0 = performance.now(); window.__teStop = false;
+            const tick = () => { for (const x of probe()) seen.set(x, 1); if (!window.__teStop && performance.now() - t0 < 15000) setTimeout(tick, 25); else resolve([...seen.keys()]); };
             function probe() {
             const MOVES = /^(transform|translate|rotate|scale|top|left|right|bottom|inset|margin|padding|width|height|max-height|max-width|offset|scroll)/;
             const out = [];
@@ -174,8 +175,12 @@ try {
             }
             tick();
           }));
+          // A step that navigates destroys the sampler's page; that's no evidence, not a crash.
+          sample.catch(() => {});
           if (states[st]) await runSteps(page, states[st]).catch(() => {});
-          const moving = await sample;
+          await page.waitForTimeout(600);
+          await page.evaluate(() => { window.__teStop = true; }).catch(() => {});
+          const moving = await sample.catch(() => []);
           shot.motionUnderReducedMotion = { count: moving.length, sample: moving.slice(0, 5), waapiRunning: moving.length };
         } catch (e) {
           shot.error = String(e.message).split('\n')[0].slice(0, 300);

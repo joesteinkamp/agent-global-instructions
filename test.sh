@@ -515,13 +515,23 @@ te_b="$(cd "$TEG" && HOME="$TEH" "$DIR/evals/task-eval.sh" baseline accept "$te_
 # The grade merge, without a live grader: an image path, an "(diff)" ref and "critical"
 # normalise; an unsourced blocker is kept and still lowers pass; the result is valid.
 TEM="$(mktemp -d)"; cp "$DIR/evals/fixtures/verdict/valid.json" "$TEM/v.json"
-te_g='{"canary":"x","verdict":"pass","overallScore":80,"findings":[{"severity":"critical","title":"a","evidence":{"ref":"after/shots/home-390-default.png"}},{"severity":"low","title":"b","evidence":{"ref":"home-390-default (diff)"}},{"severity":"blocker","title":"c","evidence":{"ref":"somewhere"}}]}'
+te_g='{"canary":"x","verdict":"pass","overallScore":80,"findings":[{"severity":"critical","title":"a","evidence":{"ref":"after/shots/home-390-default.png"}},{"severity":"low","title":"b","evidence":{"ref":"home-390-default (diff)"}},{"severity":"low","title":"d","evidence":{"ref":"/x/grader-agy/img/home-390-default~diff.png"}},{"severity":"blocker","title":"c","evidence":{"ref":"somewhere"}}]}'
 bash -c 'eval "$(sed -n "/^family_of()/,/^}/p;/^merge_grade()/,/^}/p" "$0")"; merge_grade "$1" "$2" agy gemini-4-carbon-high Anthropic 2 2' "$DIR/evals/task-eval.sh" "$TEM/v.json" "$te_g" >/dev/null 2>&1
 { jq -e '.verdict == "with-issues" and .graderStatus == "ran" and (.graders[0].findings | map(.evidence.ref) | index("home-390-default~diff") != null)
-         and (.graders[0].findings[0].severity == "blocker") and (.graders[0].unsourcedFindings | length) == 1' "$TEM/v.json" >/dev/null 2>&1 \
+         and (.graders[0].findings[0].severity == "blocker") and (.graders[0].unsourcedFindings | length) == 1
+         and ([.graders[0].findings[] | select(.title == "d") | .evidence.ref] == ["home-390-default~diff"])' "$TEM/v.json" >/dev/null 2>&1 \
   && "$DIR/evals/check-verdict.sh" "$TEM/v.json" >/dev/null 2>&1; } \
   && ok "task-eval: a grade merges with refs normalised, unsourced findings kept, and a blocker lowering pass" \
   || bad "task-eval: a grade merges with refs normalised, unsourced findings kept, and a blocker lowering pass"
+cp "$DIR/evals/fixtures/verdict/valid.json" "$TEM/v2.json"
+bash -c 'eval "$(sed -n "/^family_of()/,/^}/p;/^merge_grade()/,/^}/p" "$0")"; merge_grade "$1" "$2" agy gemini-4-carbon-high Anthropic 2 2' "$DIR/evals/task-eval.sh" "$TEM/v2.json" '{"canary":"x","verdict":"pass","findings":[{"severity":"blocker","title":"z","evidence":{"ref":"near the top"}}]}' >/dev/null 2>&1
+jq -e '.verdict == "with-issues"' "$TEM/v2.json" >/dev/null 2>&1 \
+  && ok "task-eval: an unsourced blocker on its own still lowers pass" \
+  || bad "task-eval: an unsourced blocker on its own still lowers pass"
+te_h="$("$DIR/evals/task-eval.sh" --help)"
+printf '%s' "$te_h" | grep -q 'Exit: 0 pass' && printf '%s' "$te_h" | grep -q 'never a receipt' \
+  && ok "task-eval: --help includes the exit codes and the --gates-only rule" \
+  || bad "task-eval: --help includes the exit codes and the --gates-only rule"
 te_m="$("$DIR/evals/task-eval.sh" run --goal 2>&1)"; te_cm=$?
 { [ "$te_cm" = 2 ] && printf '%s' "$te_m" | grep -q 'needs a value'; } \
   && ok "task-eval: a flag without its value is a usage error (exit 2), not a crash" \
@@ -1372,7 +1382,7 @@ PYEOF
     printf '{"verdict": "blocked"}' > "$QNH2/.ai-context/$(basename "$QN")-evals/runs/r1/verdict.json"
     qblk="$(printf '{"cwd":"%s"}' "$QN" | HOME="$QNH2" AI_NUDGE_STATE="$QNF3" HOOK_PLATFORM=codex bash "$DIR/hooks/quality-nudge.sh" 2>/dev/null)"
     QNF3="$(mktemp -d)"
-    printf '{"verdict": "pass"}' > "$QNH2/.ai-context/$(basename "$QN")-evals/runs/r1/verdict.json"
+    printf '{"verdict": "pass", "graderStatus": "ran"}' > "$QNH2/.ai-context/$(basename "$QN")-evals/runs/r1/verdict.json"
     qeval="$(printf '{"cwd":"%s"}' "$QN" | HOME="$QNH2" AI_NUDGE_STATE="$QNF3" HOOK_PLATFORM=codex bash "$DIR/hooks/quality-nudge.sh" 2>/dev/null)"
     if printf '%s' "$qeval" | jq -e '.continue==true and (.systemMessage|test("run /verify")|not)' >/dev/null 2>&1; then
       ok "quality-nudge counts a fresh passing design eval run as UI evidence"

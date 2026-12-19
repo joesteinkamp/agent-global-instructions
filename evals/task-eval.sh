@@ -41,7 +41,7 @@ tmo() { local s="$1"; shift
   if command -v timeout >/dev/null 2>&1; then timeout "$s" "$@"
   elif [ -x "$HOME/.local/bin/timeout" ]; then "$HOME/.local/bin/timeout" "$s" "$@"
   elif command -v gtimeout >/dev/null 2>&1; then gtimeout "$s" "$@"
-  else "$@"; fi; }
+  else echo "task-eval: no timeout(1) found; running $1 unbounded" >&2; "$@"; fi; }
 
 repo_root() { git rev-parse --show-toplevel 2>/dev/null; }
 repo_name() {
@@ -190,11 +190,12 @@ merge_grade() {
   jq --argjson g "$json" --arg cli "$cli" --arg model "$model" --arg fam "$(family_of "$cli" "$model")" --arg author "$author" \
      --argjson shown "$shown" --argjson total "$total" '
     ([.evidence.screenshots[] | .id, (.id + "~diff")] + [.gates.results[] | .id]) as $refs
-    | ([.evidence.screenshots[] | {key: .file, value: .id}, (select(.diff) | {key: .diff.file, value: (.id + "~diff")})] | from_entries) as $byfile
+    | ([.evidence.screenshots[] | {key: .file, value: .id}, {key: (.id + ".png"), value: .id},
+         (select(.diff) | {key: .diff.file, value: (.id + "~diff")}, {key: (.id + "~diff.png"), value: (.id + "~diff")})] | from_entries) as $byfile
     | def norm: (tostring | sub("^\\s+|\\s+$"; "")) as $r
         | if ($refs | index($r)) then $r
           elif ($r | test(" ?\\(diff\\)$")) then ($r | sub(" ?\\(diff\\)$"; "") + "~diff")
-          else ([$byfile | to_entries[] | select(. as $e | $r | endswith($e.key)) | .value] | first) // $r end;
+          else ([$byfile | to_entries[] | select(. as $e | $r | endswith($e.key))] | sort_by(-(.key | length)) | first | .value) // $r end;
       def sev: (tostring | ascii_downcase) as $x | if $x == "critical" then "blocker" elif (["blocker","high","medium","low"] | index($x)) then $x else "medium" end;
     [ ($g.findings // [])[] | .severity = ((.severity // "medium") | sev) | .evidence.ref = ((.evidence.ref // "") | norm) ] as $all
     | [ $all[] | select(.evidence.ref as $r | ($refs | index($r)) != null or ($r | test("^[^ :]+:[0-9]+$"))) ] as $kept
@@ -256,11 +257,24 @@ print(re.sub(r"\{\{(GOAL|DESIGN_MD|GATES|IMAGES)\}\}", lambda m: os.environ[m.gr
           -p "Read files with your file-view tool only. Run no shell commands and write no files. Your working directory is $TOP.
 
 $prompt" ) > "$dir/log" 2>"$dir/stderr" < /dev/null
-      # agy prints one JSON object; read it whole (it may be pretty-printed). A grader that
-      # tried anything it was denied didn't follow the read-only brief: discard it.
-      if [ "$(grep '^{' "$dir/log" | jq -s '[.[] | .denied_actions? // [] | length] | add // 0' 2>/dev/null || echo 0)" != 0 ]; then
-        echo "task-eval: grader $spec attempted denied actions (see $dir/log); its grade is discarded" >&2; return 1; fi
-      raw="$(jq -rs 'map(select(type == "object" and has("response"))) | last | .response // empty' "$dir/log" 2>/dev/null)" ;;
+      # agy prints one JSON object, maybe pretty-printed, maybe after a plain-text line.
+      # Find it by decoding, not by line. No object means it crashed or timed out; one with
+      # denied_actions means it tried what the read-only brief ruled out: discard either.
+      local agyout
+      agyout="$(python3 -c 'import json,sys
+t=open(sys.argv[1]).read(); d=json.JSONDecoder(); hit=None
+for i,c in enumerate(t):
+    if c != "{": continue
+    try: o,_=d.raw_decode(t[i:])
+    except Exception: continue
+    if isinstance(o,dict) and "response" in o: hit=o
+if hit is None: print("none"); sys.exit()
+print("denied" if hit.get("denied_actions") else "ok"); print(hit.get("response") or "")' "$dir/log")"
+      case "$(printf '%s\n' "$agyout" | head -1)" in
+        none) echo "task-eval: grader $spec printed no result (crash or timeout; see $dir/log)" >&2; return 1 ;;
+        denied) echo "task-eval: grader $spec attempted denied actions (see $dir/log); its grade is discarded" >&2; return 1 ;;
+      esac
+      raw="$(printf '%s\n' "$agyout" | tail -n +2)" ;;
     codex)
       ( cd "$dir" && tmo 900 codex exec --skip-git-repo-check --sandbox read-only -m "$model" \
           --output-last-message "$dir/last.txt" "$prompt" -i "${imgs[@]}" ) > "$dir/log" 2>&1 < /dev/null
@@ -467,6 +481,6 @@ case "${1:-}" in
     else cat "$PACKS/$p/config.example.json"; fi ;;
   receipt) shift; cmd_receipt "$@" ;;
   baseline) shift; cmd_baseline "$@" ;;
-  -h|--help|"") sed -n '2,20p' "$SELF" | sed 's/^# \{0,1\}//' ;;
+  -h|--help|"") sed -n '2,/^set -uo/p' "$SELF" | sed '$d' | sed 's/^# \{0,1\}//' ;;
   *) die "unknown command $1" ;;
 esac
