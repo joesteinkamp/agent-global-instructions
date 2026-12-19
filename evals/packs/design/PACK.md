@@ -13,7 +13,9 @@ evaluated every time new design work is done.
 
 - `serve`: `{"static": "dist"}`, or `{"command": "npm run dev -- --port {port}", "build": "…"}`.
   The engine builds (when `build` is set) and serves the working tree itself on a free
-  127.0.0.1 port, and stops it on exit. `--base <url>` uses a server that's already up,
+  127.0.0.1 port, and stops it on exit. Set `build` whenever the static dir is gitignored
+  (`dist/`): without it the run may serve output from before your edit, so it says so
+  and isn't a receipt, and the clean "before" tree has nothing to serve. `--base <url>` uses a server that's already up,
   but such a run is no receipt (nothing proves that server is this tree). For Next.js,
   serve a production build (`next build` + `next start -p {port}`): `next dev` holds a
   lock a second dev server can't take.

@@ -179,6 +179,45 @@ author_family() {
   norm_family "$a" || { echo "task-eval: unknown author family '$a' (use anthropic|google|openai|xai)" >&2; return 1; }
 }
 
+# parse_agy_log <log> → first line none|error|denied|ok, then the response or error text.
+# agy prints one JSON object, maybe pretty-printed, maybe after a plain-text line, so it
+# is found by decoding, not by line. test.sh calls this directly.
+parse_agy_log() {
+  python3 -c 'import json,sys
+t=open(sys.argv[1]).read(); d=json.JSONDecoder(); hit=None
+for i,c in enumerate(t):
+    if c != "{": continue
+    try: o,_=d.raw_decode(t[i:])
+    except Exception: continue
+    if isinstance(o,dict) and "response" in o: hit=o
+if hit is None: print("none"); sys.exit()
+if hit.get("status") == "ERROR" and not hit.get("response"): print("error"); print(str(hit.get("error") or "unknown error")[:200]); sys.exit()
+print("denied" if hit.get("denied_actions") else "ok"); print(hit.get("response") or "")' "$1"
+}
+
+# mark_weak_grade <verdict.json>: when every grader that ran is a weak fallback
+# (TASK_EVAL_WEAK_GRADERS, a model regex), a pass drops to with-issues with a note.
+mark_weak_grade() {
+  local v="$1" t
+  jq -e --arg weak "${TASK_EVAL_WEAK_GRADERS:-gpt-6-luna|luna|hydrogen|haiku}" \
+     '(.graders | length) > 0 and ([.graders[] | select(.model | test($weak; "i") | not)] | length == 0)' "$v" >/dev/null || return 0
+  echo "task-eval: only a weak fallback grader ran; re-grade when the primary is back" >&2
+  t="$(mktemp)"
+  jq '.graderNote = "graded only by a fallback model below T1; re-run when the primary grader is available" | if .verdict == "pass" then .verdict = "with-issues" else . end' "$v" > "$t" && mv "$t" "$v"
+}
+
+# after_source <top> <config>: "tree" when the served output is this tree, or why not.
+# A gitignored serve.static dir with no serve.build may be stale output from before the
+# edit, so that run is not a receipt (F-04 for the common static setup).
+after_source() {
+  local top="$1" cfg="$2" static build
+  static="$(jq -r '.serve.static // empty' "$cfg")"; build="$(jq -r '.serve.build // empty' "$cfg")"
+  if [ -n "$static" ] && [ -z "$build" ] && git -C "$top" check-ignore -q "$static" 2>/dev/null; then
+    echo "unbuilt tree ($static is gitignored and the config sets no serve.build)"; return
+  fi
+  echo tree
+}
+
 # merge_grade <verdict.json> <grade json> <cli> <model> <authorFamily> <shown> <total>
 # Refs are normalised (an image path or "<id> (diff)" becomes the id), never dropped:
 # a finding whose ref still can't be tied to evidence moves to unsourcedFindings, and a
@@ -260,17 +299,7 @@ $prompt" ) > "$dir/log" 2>"$dir/stderr" < /dev/null
       # agy prints one JSON object, maybe pretty-printed, maybe after a plain-text line.
       # Find it by decoding, not by line. No object means it crashed or timed out; one with
       # denied_actions means it tried what the read-only brief ruled out: discard either.
-      local agyout
-      agyout="$(python3 -c 'import json,sys
-t=open(sys.argv[1]).read(); d=json.JSONDecoder(); hit=None
-for i,c in enumerate(t):
-    if c != "{": continue
-    try: o,_=d.raw_decode(t[i:])
-    except Exception: continue
-    if isinstance(o,dict) and "response" in o: hit=o
-if hit is None: print("none"); sys.exit()
-if hit.get("status") == "ERROR" and not hit.get("response"): print("error"); print(str(hit.get("error") or "unknown error")[:200]); sys.exit()
-print("denied" if hit.get("denied_actions") else "ok"); print(hit.get("response") or "")' "$dir/log")"
+      local agyout; agyout="$(parse_agy_log "$dir/log")"
       case "$(printf '%s\n' "$agyout" | head -1)" in
         none) echo "task-eval: grader $spec printed no result (crash or timeout; see $dir/log)" >&2; return 1 ;;
         error) echo "task-eval: grader $spec errored: $(printf '%s\n' "$agyout" | sed -n 2p)" >&2; return 1 ;;
@@ -388,6 +417,8 @@ cmd_run() {
     if [ -n "$bcmd" ]; then
       ( cd "$top" && bash -c "$bcmd" ) >"$RUN/build-after.log" 2>&1 || die "serve.build failed in $top (see $RUN/build-after.log)"
     fi
+    after_src="$(after_source "$top" "$cfg")"
+    [ "$after_src" = tree ] || echo "task-eval: $after_src: this run may show stale output and won't be a receipt; add \"build\" to serve" >&2
     base="$(serve "$top" "$cfg")" || exit 2
   else
     after_src="external url $base"
@@ -448,12 +479,7 @@ cmd_run() {
     # A fallback model below T1 grades, but can miss what the primary would catch (GPT-6
     # Luna failed the live golden: no blocker on the bad page). A pass it alone graded
     # drops to with-issues and says to re-grade. TASK_EVAL_WEAK_GRADERS is a model regex.
-    if [ "$ok" -gt 0 ] && jq -e --arg weak "${TASK_EVAL_WEAK_GRADERS:-gpt-6-luna|luna|hydrogen|haiku}" \
-         '[.graders[] | select(.model | test($weak; "i") | not)] | length == 0' "$RUN/verdict.json" >/dev/null; then
-      echo "task-eval: only a weak fallback grader ran; re-grade when the primary is back" >&2
-      local tw; tw="$(mktemp)"
-      jq '.graderNote = "graded only by a fallback model below T1; re-run when the primary grader is available" | if .verdict == "pass" then .verdict = "with-issues" else . end' "$RUN/verdict.json" > "$tw" && mv "$tw" "$RUN/verdict.json"
-    fi
+    [ "$ok" -gt 0 ] && mark_weak_grade "$RUN/verdict.json"
     # Grading is advisory, but an ungraded run never reads as a clean pass: it drops to
     # with-issues and says why, so the TASK_EVAL line and the receipt both show it.
     if [ "$ok" = 0 ]; then

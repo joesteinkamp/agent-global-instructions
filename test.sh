@@ -528,6 +528,31 @@ bash -c 'eval "$(sed -n "/^family_of()/,/^}/p;/^merge_grade()/,/^}/p" "$0")"; me
 jq -e '.verdict == "with-issues"' "$TEM/v2.json" >/dev/null 2>&1 \
   && ok "task-eval: an unsourced blocker on its own still lowers pass" \
   || bad "task-eval: an unsourced blocker on its own still lowers pass"
+# agy's log, found by decoding: a quota error, a pretty-printed result after a
+# plain-text preamble, and a denied action are each told apart.
+TEA="$(mktemp -d)"
+printf '{"status":"ERROR","response":"","error":"Individual quota reached. Resets in 50m."}\n' > "$TEA/err.log"
+printf 'jetski: starting\n{\n  "status": "SUCCESS",\n  "response": "{\\"canary\\":\\"1\\"}"\n}\n' > "$TEA/ok.log"
+printf '{"status":"SUCCESS","response":"x","denied_actions":[{"action":"command"}]}\n' > "$TEA/den.log"
+te_pa() { bash -c 'eval "$(sed -n "/^parse_agy_log()/,/^}/p" "$0")"; parse_agy_log "$1" | head -1' "$DIR/evals/task-eval.sh" "$1"; }
+{ [ "$(te_pa "$TEA/err.log")" = error ] && [ "$(te_pa "$TEA/ok.log")" = ok ] && [ "$(te_pa "$TEA/den.log")" = denied ]; } \
+  && ok "task-eval: agy results parse through preambles and pretty-printing; errors and denials are told apart" \
+  || bad "task-eval: agy results parse through preambles and pretty-printing; errors and denials are told apart"
+# A pass graded only by a weak fallback (GPT-6 Luna) is with-issues; a strong grader's pass stays.
+jq '.verdict = "pass" | .graders = [{"cli":"codex","model":"gpt-6-luna","family":"OpenAI","authorFamily":"Anthropic","sawScreenshots":true,"verdict":"pass","findings":[]}] | .graderStatus = "ran"' \
+  "$DIR/evals/fixtures/verdict/valid.json" > "$TEA/weak.json"
+jq '.graders[0].model = "gemini-4-carbon-high" | .graders[0].cli = "agy" | .graders[0].family = "Google"' "$TEA/weak.json" > "$TEA/strong.json"
+for f in weak strong; do bash -c 'eval "$(sed -n "/^mark_weak_grade()/,/^}/p" "$0")"; mark_weak_grade "$1"' "$DIR/evals/task-eval.sh" "$TEA/$f.json" 2>/dev/null; done
+{ [ "$(jq -r .verdict "$TEA/weak.json")" = with-issues ] && [ "$(jq -r .verdict "$TEA/strong.json")" = pass ]; } \
+  && ok "task-eval: a pass graded only by a weak fallback becomes with-issues" \
+  || bad "task-eval: a pass graded only by a weak fallback becomes with-issues"
+# A gitignored serve.static dir with no serve.build may be stale: that run is no receipt.
+TES="$(mktemp -d)"; ( cd "$TES" && git init -q && printf 'dist/\n' > .gitignore && mkdir dist ) >/dev/null 2>&1
+printf '{"serve":{"static":"dist"}}' > "$TES/a.json"; printf '{"serve":{"static":"dist","build":"true"}}' > "$TES/b.json"
+te_as() { bash -c 'eval "$(sed -n "/^after_source()/,/^}/p" "$0")"; after_source "$1" "$2"' "$DIR/evals/task-eval.sh" "$TES" "$1"; }
+{ [ "$(te_as "$TES/a.json")" != tree ] && [ "$(te_as "$TES/b.json")" = tree ]; } \
+  && ok "task-eval: an unbuilt, gitignored static dir is not stamped as this tree" \
+  || bad "task-eval: an unbuilt, gitignored static dir is not stamped as this tree"
 te_h="$("$DIR/evals/task-eval.sh" --help)"
 printf '%s' "$te_h" | grep -q 'Exit: 0 pass' && printf '%s' "$te_h" | grep -q 'never a receipt' \
   && ok "task-eval: --help includes the exit codes and the --gates-only rule" \
