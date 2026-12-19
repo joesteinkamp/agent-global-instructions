@@ -1,7 +1,15 @@
 # Plan — task evals, starting with design work
 
-Status: **DRAFT, waiting on /grill-me round 1.** The defaults below are my
-recommendations; any answer from Joe overrides them.
+Status: **Round 1 answered (2026-12-19); waiting on the rival draft diff.**
+
+## Decisions (Joe, /grill-me round 1, 2026-12-19)
+
+| # | Question | Answer |
+|---|---|---|
+| 1 | Home | The harness ships the runner (`~/.ai/evals/tasks/design/`); each project adds `evals/design.json` |
+| 2 | Enforcement | A template rule, plus `/verify` failing with no manifest, plus an advisory Stop-hook nudge. No hard block |
+| 3 | Baselines | "Before" is captured from the default branch in a temp worktree; approved baselines go in `~/.ai-context/<repo>-evals/`, never in git |
+| 4 | Grader | A cross-vendor model, advisory: scored and allowed to raise blockers, never averaged. Gates stay deterministic |
 
 ## Problem
 
@@ -108,6 +116,7 @@ in CI. The grader golden (does the model catch the clipping?) is `--live` only.
   evidence section of verify's report.
 - **`/critique --gate`, `/figma-parity`, `/handoff`:** consume the same
   manifest instead of capturing their own.
+- **Stop hook (advisory, decision 2):** `hooks/quality-nudge.sh` notices UI-file edits with no fresh manifest and suggests the pack. It never blocks.
 - **template.md (additive, one bullet in Design system & UI):** "**Design work
   ships with its eval run.**" Any change that touches UI runs the design pack
   before handoff; no manifest, no handoff.
