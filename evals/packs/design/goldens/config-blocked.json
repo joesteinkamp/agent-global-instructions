@@ -1,0 +1,5 @@
+{
+  "routes": [{ "name": "home", "path": "/index.html", "touched": true, "states": ["default", "open-menu"] }],
+  "states": { "open-menu": [{ "click": "#menu-that-does-not-exist" }] },
+  "breakpoints": [390]
+}

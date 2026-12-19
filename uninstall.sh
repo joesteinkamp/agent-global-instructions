@@ -456,6 +456,11 @@ if [ -f "$HOME/.ai/worktree-sweep.sh" ] \
   pv_delete "$HOME/.ai/worktree-sweep.sh" uninstall hooks/worktree-reap.sh sweep-cli \
     && [ "$PV_ACTION" = removed ] && echo "  removed $HOME/.ai/worktree-sweep.sh (worktree sweep CLI)"
 fi
+# The task-eval CLI link install-skills.sh made. Only our own symlink (it points at
+# evals/task-eval.sh); a foreign file at that path stays.
+if [ -L "$HOME/.ai/task-eval" ] && readlink "$HOME/.ai/task-eval" | grep -q 'evals/task-eval\.sh$'; then
+  rm -f "$HOME/.ai/task-eval" && echo "  removed $HOME/.ai/task-eval (task-eval CLI link)"
+fi
 pv_finish
 
 # --purge: the state dir holds every edit the installer ever saved for you, so

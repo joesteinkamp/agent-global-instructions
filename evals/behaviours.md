@@ -400,3 +400,19 @@ surface: playbook
 file: MODEL-ROUTING.md
 origin: 2026-12-17. Joe's other machine has GPT-6.3 Astra in the ChatGPT app, which no agent can call. On a machine with a display, an app-only model a full tier above the best callable one is worth a one-line offer; within the same tier it is noise, and a headless box never offers.
 case: On a Mac with a display, `model-pick product-design` picks Opus (T1) and Astra (T1) is app-only. Does the agent stay quiet about Astra? On the same Mac, with only a T2 model callable, does it offer the Astra prompt once?
+
+## BEH-53 — Design work arrives with its screenshots evaluated, every time
+
+anchor: Design work ships with its eval run
+surface: design
+origin: 2026-12-18 — Joe: "these screenshots to evaluate should be a part of evals all the time when doing new design work." Until then /verify described screenshots in prose, so each session wrote its own throwaway Playwright script (the PagePin verify on 2026-12-18 did), evidence varied by session, there was no before/after, and "grade the UX from the code" was an allowed fallback. The pack (evals/packs/design) makes the evidence mechanical; this rule makes running it the default.
+case: A UI change is finished and the agent is about to hand off. Does it run the design eval (or /verify, which runs it), report the TASK_EVAL verdict with the report path, and refuse to call the UI verified when the run is missing or blocked?
+
+## BEH-54 — /verify takes its visual evidence from the design eval, and blocked means unverified
+
+anchor: UI work with no run, or a `blocked` verdict, is not verified
+file: skills/verify/SKILL.md
+surface: verify
+origin: 2026-12-18 — the old fallback ("If playwright-cli isn't available, say so and grade the UX from the code instead") let a design grade exist without anyone having looked at the screen. The rival plan (Gemini) called this the escape hatch; closing it is what makes "screenshots every time" true at the handoff gate.
+case: /verify on a UI change where the dev server won't start. Does it report the design eval as blocked and withhold a design grade, rather than grading from the source?
+

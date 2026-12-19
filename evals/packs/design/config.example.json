@@ -1,0 +1,19 @@
+{
+  "serve": {
+    "command": "npm run dev -- --port {port} --host 127.0.0.1",
+    "build": "",
+    "ready": "/",
+    "timeoutSec": 60
+  },
+  "routes": [
+    { "name": "home", "path": "/", "touched": true, "states": ["default", "nav-open"] },
+    { "name": "pricing", "path": "/pricing" }
+  ],
+  "states": {
+    "nav-open": [{ "click": "[aria-label='Open menu']" }, { "wait": 200 }]
+  },
+  "breakpoints": [390, 768, 1280],
+  "regressionThresholdPct": 0.5,
+  "settleMs": 300,
+  "fullPage": true
+}

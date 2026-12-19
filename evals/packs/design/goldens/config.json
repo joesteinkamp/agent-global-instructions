@@ -1,0 +1,11 @@
+{
+  "routes": [
+    { "name": "home", "path": "/index.html", "touched": true, "states": ["default", "hover-cta"] },
+    { "name": "about", "path": "/about.html" }
+  ],
+  "states": {
+    "hover-cta": [{ "hover": ".btn" }]
+  },
+  "breakpoints": [390, 1280],
+  "regressionThresholdPct": 0.5
+}

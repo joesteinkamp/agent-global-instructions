@@ -452,6 +452,137 @@ echo "== evals (instruction regressions) =="
   && ok "evals/run.sh passes against the default render" \
   || bad "evals/run.sh passes against the default render"
 
+# ---- task evals (evals/task-eval.sh + evals/packs/) ------------------------------
+# The verdict contract: every valid fixture passes, every invalid one is rejected.
+# The browser goldens (evals/packs/design/goldens/run.sh) need Chromium, so they
+# run locally, not here.
+"$DIR/evals/check-verdict.sh" --fixtures >/dev/null 2>&1 \
+  && ok "task-eval: the verdict contract accepts its valid fixtures and rejects every invalid one" \
+  || bad "task-eval: the verdict contract accepts its valid fixtures and rejects every invalid one"
+te_help="$("$DIR/evals/task-eval.sh" --help 2>&1)"
+{ printf '%s' "$te_help" | grep -q 'task-eval run' && printf '%s' "$te_help" | grep -q 'task-eval receipt' \
+  && printf '%s' "$te_help" | grep -q 'task-eval example'; } \
+  && ok "task-eval: --help lists run, receipt and example" \
+  || bad "task-eval: --help lists run, receipt and example"
+te_ok=1
+for f in capture.mjs gates.mjs report.mjs canary.mjs grade.md config.example.json goldens/run.sh goldens/expected.json goldens/config.json; do
+  [ -f "$DIR/evals/packs/design/$f" ] || { te_ok=0; echo "    missing evals/packs/design/$f"; }
+done
+for f in config.example.json goldens/expected.json goldens/config.json goldens/config-blocked.json; do
+  jq -e . "$DIR/evals/packs/design/$f" >/dev/null 2>&1 || { te_ok=0; echo "    not valid JSON: evals/packs/design/$f"; }
+done
+[ "$te_ok" = 1 ] && ok "task-eval: the design pack has its runner, gates, grader prompt, example config and goldens" \
+  || bad "task-eval: the design pack has its runner, gates, grader prompt, example config and goldens"
+# The gate table in gates.mjs's header lists each id once, and every gate the code
+# emits is in that table (ids are stable and cited by verdicts and reports).
+te_doc="$(grep -oE '^//   G-[0-9]{2}' "$DIR/evals/packs/design/gates.mjs" | grep -oE 'G-[0-9]{2}' | sort)"
+te_code="$(grep -oE "gate\('G-[0-9]{2}'" "$DIR/evals/packs/design/gates.mjs" | grep -oE 'G-[0-9]{2}' | sort -u)"
+{ [ -n "$te_doc" ] && [ -z "$(printf '%s\n' "$te_doc" | uniq -d)" ] && [ "$te_doc" = "$te_code" ]; } \
+  && ok "task-eval: every design gate is documented once in gates.mjs and the table matches the code" \
+  || bad "task-eval: every design gate is documented once in gates.mjs and the table matches the code"
+# Browser-free engine checks: the pack scripts parse, the report renders a graded
+# verdict, and receipt/baseline refuse what they must refuse (these paths run on
+# macOS CI too: shasum fallback, bash 3.2).
+if command -v node >/dev/null 2>&1; then
+  te_ok=1
+  for f in capture.mjs gates.mjs report.mjs canary.mjs; do node --check "$DIR/evals/packs/design/$f" 2>/dev/null || { te_ok=0; echo "    node --check failed: $f"; }; done
+  TER="$(mktemp -d)"; cp "$DIR/evals/fixtures/verdict/valid-with-grader.json" "$TER/verdict.json"
+  node "$DIR/evals/packs/design/report.mjs" --run "$TER" >/dev/null 2>&1 || te_ok=0
+  { grep -q 'Grader: agy' "$TER/report.html" && ! grep -q 'Grader:  ·' "$TER/report.html"; } 2>/dev/null || { te_ok=0; echo "    report.html doesn't name the grader's cli"; }
+  [ "$te_ok" = 1 ] && ok "task-eval: the pack scripts parse and the report renders a graded verdict" \
+    || bad "task-eval: the pack scripts parse and the report renders a graded verdict"
+fi
+TEH="$(mktemp -d)"; TEG="$(mktemp -d)/repo"; mkdir -p "$TEG"
+( cd "$TEG" && git init -q && git config user.email t@t.t && git config user.name t && echo a > a.txt && git add -A && git commit -qm init ) >/dev/null 2>&1
+te_run="$TEH/.ai-context/repo-evals/runs/20260101-000000-1-design"; mkdir -p "$te_run/after"; echo '{}' > "$te_run/after/capture.json"
+te_fp="$(cd "$TEG" && HOME="$TEH" bash -c 'eval "$(sed -n "/^realpath_()/p;/^sha256()/p;/^fingerprint()/,/^}/p" "$0")"; fingerprint' "$DIR/evals/task-eval.sh")"
+jq --arg fp "$te_fp" '.repo = {name: "repo", sha: "x", fingerprint: $fp, afterSource: "tree"}' "$DIR/evals/fixtures/verdict/valid-with-grader.json" > "$te_run/verdict.json"
+te_r1="$(cd "$TEG" && HOME="$TEH" "$DIR/evals/task-eval.sh" receipt 2>&1)"; te_c1=$?
+echo new > "$TEG/new.txt"; te_r2="$(cd "$TEG" && HOME="$TEH" "$DIR/evals/task-eval.sh" receipt 2>&1)"; te_c2=$?
+te_fp2="$(cd "$TEG" && HOME="$TEH" bash -c 'eval "$(sed -n "/^realpath_()/p;/^sha256()/p;/^fingerprint()/,/^}/p" "$0")"; fingerprint' "$DIR/evals/task-eval.sh")"
+echo changed > "$TEG/new.txt"
+te_fp3="$(cd "$TEG" && HOME="$TEH" bash -c 'eval "$(sed -n "/^realpath_()/p;/^sha256()/p;/^fingerprint()/,/^}/p" "$0")"; fingerprint' "$DIR/evals/task-eval.sh")"
+{ [ -n "$te_fp" ] && [ "$te_c1" = 0 ] && printf '%s' "$te_r1" | grep -q '^fresh:' && [ "$te_c2" != 0 ] && [ "$te_fp2" != "$te_fp3" ]; } \
+  && ok "task-eval: receipt is fresh for its tree, stale after an edit, and untracked contents count" \
+  || { bad "task-eval: receipt is fresh for its tree, stale after an edit, and untracked contents count"; echo "    fp=$te_fp r1=$te_r1 r2=$te_r2"; }
+rm -f "$TEG/new.txt"
+jq '.verdict = "blocked"' "$te_run/verdict.json" > "$te_run/v" && mv "$te_run/v" "$te_run/verdict.json"
+te_r3="$(cd "$TEG" && HOME="$TEH" "$DIR/evals/task-eval.sh" receipt 2>&1)"; te_c3=$?
+te_b="$(cd "$TEG" && HOME="$TEH" "$DIR/evals/task-eval.sh" baseline accept "$te_run" 2>&1)"; te_cb=$?
+{ [ "$te_c3" != 0 ] && [ "$te_cb" != 0 ] && [ ! -e "$TEH/.ai-context/repo-evals/baselines" ]; } \
+  && ok "task-eval: a blocked run is neither a receipt nor a baseline" \
+  || { bad "task-eval: a blocked run is neither a receipt nor a baseline"; echo "    receipt=$te_r3 baseline=$te_b"; }
+# The grade merge, without a live grader: an image path, an "(diff)" ref and "critical"
+# normalise; an unsourced blocker is kept and still lowers pass; the result is valid.
+TEM="$(mktemp -d)"; cp "$DIR/evals/fixtures/verdict/valid.json" "$TEM/v.json"
+te_g='{"canary":"x","verdict":"pass","overallScore":80,"findings":[{"severity":"critical","title":"a","evidence":{"ref":"after/shots/home-390-default.png"}},{"severity":"low","title":"b","evidence":{"ref":"home-390-default (diff)"}},{"severity":"low","title":"d","evidence":{"ref":"/x/grader-agy/img/home-390-default~diff.png"}},{"severity":"blocker","title":"c","evidence":{"ref":"somewhere"}}]}'
+bash -c 'eval "$(sed -n "/^family_of()/,/^}/p;/^merge_grade()/,/^}/p" "$0")"; merge_grade "$1" "$2" agy gemini-4-carbon-high Anthropic 2 2' "$DIR/evals/task-eval.sh" "$TEM/v.json" "$te_g" >/dev/null 2>&1
+{ jq -e '.verdict == "with-issues" and .graderStatus == "ran" and (.graders[0].findings | map(.evidence.ref) | index("home-390-default~diff") != null)
+         and (.graders[0].findings[0].severity == "blocker") and (.graders[0].unsourcedFindings | length) == 1
+         and ([.graders[0].findings[] | select(.title == "d") | .evidence.ref] == ["home-390-default~diff"])' "$TEM/v.json" >/dev/null 2>&1 \
+  && "$DIR/evals/check-verdict.sh" "$TEM/v.json" >/dev/null 2>&1; } \
+  && ok "task-eval: a grade merges with refs normalised, unsourced findings kept, and a blocker lowering pass" \
+  || bad "task-eval: a grade merges with refs normalised, unsourced findings kept, and a blocker lowering pass"
+cp "$DIR/evals/fixtures/verdict/valid.json" "$TEM/v2.json"
+bash -c 'eval "$(sed -n "/^family_of()/,/^}/p;/^merge_grade()/,/^}/p" "$0")"; merge_grade "$1" "$2" agy gemini-4-carbon-high Anthropic 2 2' "$DIR/evals/task-eval.sh" "$TEM/v2.json" '{"canary":"x","verdict":"pass","findings":[{"severity":"blocker","title":"z","evidence":{"ref":"near the top"}}]}' >/dev/null 2>&1
+jq -e '.verdict == "with-issues"' "$TEM/v2.json" >/dev/null 2>&1 \
+  && ok "task-eval: an unsourced blocker on its own still lowers pass" \
+  || bad "task-eval: an unsourced blocker on its own still lowers pass"
+# agy's log, found by decoding: a quota error, a pretty-printed result after a
+# plain-text preamble, and a denied action are each told apart.
+TEA="$(mktemp -d)"
+printf '{"status":"ERROR","response":"","error":"Individual quota reached. Resets in 50m."}\n' > "$TEA/err.log"
+printf 'jetski: starting\n{\n  "status": "SUCCESS",\n  "response": "{\\"canary\\":\\"1\\"}"\n}\n' > "$TEA/ok.log"
+printf '{"status":"SUCCESS","response":"x","denied_actions":[{"action":"command"}]}\n' > "$TEA/den.log"
+te_pa() { bash -c 'eval "$(sed -n "/^parse_agy_log()/,/^}/p" "$0")"; parse_agy_log "$1" | head -1' "$DIR/evals/task-eval.sh" "$1"; }
+{ [ "$(te_pa "$TEA/err.log")" = error ] && [ "$(te_pa "$TEA/ok.log")" = ok ] && [ "$(te_pa "$TEA/den.log")" = denied ]; } \
+  && ok "task-eval: agy results parse through preambles and pretty-printing; errors and denials are told apart" \
+  || bad "task-eval: agy results parse through preambles and pretty-printing; errors and denials are told apart"
+# A pass graded only by a weak fallback (GPT-6 Luna) is with-issues; a strong grader's pass stays.
+jq '.verdict = "pass" | .graders = [{"cli":"codex","model":"gpt-6-luna","family":"OpenAI","authorFamily":"Anthropic","sawScreenshots":true,"verdict":"pass","findings":[]}] | .graderStatus = "ran"' \
+  "$DIR/evals/fixtures/verdict/valid.json" > "$TEA/weak.json"
+jq '.graders[0].model = "gemini-4-carbon-high" | .graders[0].cli = "agy" | .graders[0].family = "Google"' "$TEA/weak.json" > "$TEA/strong.json"
+for f in weak strong; do bash -c 'eval "$(sed -n "/^mark_weak_grade()/,/^}/p" "$0")"; mark_weak_grade "$1"' "$DIR/evals/task-eval.sh" "$TEA/$f.json" 2>/dev/null; done
+{ [ "$(jq -r .verdict "$TEA/weak.json")" = with-issues ] && [ "$(jq -r .verdict "$TEA/strong.json")" = pass ]; } \
+  && ok "task-eval: a pass graded only by a weak fallback becomes with-issues" \
+  || bad "task-eval: a pass graded only by a weak fallback becomes with-issues"
+# A grader that reads back fewer image codes than it was shown skimmed: pass drops, a
+# prior note is kept; reading them all leaves pass alone.
+jq '.graders[0].imagesShown = 3 | .graderNote = "earlier"' "$TEA/strong.json" > "$TEA/skim.json"; cp "$TEA/strong.json" "$TEA/full.json"
+te_mv() { bash -c 'eval "$(sed -n "/^mark_verified()/,/^}/p" "$0")"; mark_verified "$1" "$2"' "$DIR/evals/task-eval.sh" "$1" "$2"; }
+te_mv "$TEA/skim.json" 1; jq '.graders[0].imagesShown = 3' "$TEA/full.json" > "$TEA/f2" && mv "$TEA/f2" "$TEA/full.json"; te_mv "$TEA/full.json" 3
+{ jq -e '.verdict == "with-issues" and .graders[0].imagesVerified == 1 and (.graderNote | startswith("earlier; agy read 1 of 3"))' "$TEA/skim.json" >/dev/null \
+  && jq -e '.verdict == "pass" and .graders[0].imagesVerified == 3' "$TEA/full.json" >/dev/null && "$DIR/evals/check-verdict.sh" "$TEA/skim.json" >/dev/null 2>&1; } \
+  && ok "task-eval: a grader that skips image codes drops pass to with-issues" \
+  || bad "task-eval: a grader that skips image codes drops pass to with-issues"
+# The author is read from exactly one host's markers; markers for two hosts (codex
+# launched from Claude Code inherits CLAUDECODE) are ambiguous and need --author.
+te_df() { env -u CLAUDECODE -u CODEX_THREAD_ID -u CODEX_SESSION_ID "$@" bash -c 'eval "$(sed -n "/^detect_family()/,/^}/p" "$0")"; detect_family 2>/dev/null' "$DIR/evals/task-eval.sh"; }
+{ [ "$(te_df CLAUDECODE=1)" = anthropic ] && [ "$(te_df CODEX_THREAD_ID=x)" = openai ] \
+  && [ -z "$(te_df CLAUDECODE=1 CODEX_THREAD_ID=x)" ] && [ -z "$(te_df)" ]; } \
+  && ok "task-eval: the author family comes from exactly one host's markers" \
+  || bad "task-eval: the author family comes from exactly one host's markers"
+# A gitignored serve.static dir with no serve.build may be stale: that run is no receipt.
+TES="$(mktemp -d)"; ( cd "$TES" && git init -q && printf 'dist/\n' > .gitignore && mkdir dist ) >/dev/null 2>&1
+printf '{"serve":{"static":"dist"}}' > "$TES/a.json"; printf '{"serve":{"static":"dist","build":"true"}}' > "$TES/b.json"
+te_as() { bash -c 'eval "$(sed -n "/^after_source()/,/^}/p" "$0")"; after_source "$1" "$2"' "$DIR/evals/task-eval.sh" "$TES" "$1"; }
+{ [ "$(te_as "$TES/a.json")" != tree ] && [ "$(te_as "$TES/b.json")" = tree ]; } \
+  && ok "task-eval: an unbuilt, gitignored static dir is not stamped as this tree" \
+  || bad "task-eval: an unbuilt, gitignored static dir is not stamped as this tree"
+# The engine's UI patterns are the nudge hook's, character for character.
+{ [ "$(grep -E '^ui_re=' "$DIR/hooks/quality-nudge.sh")" = "$(grep -E '^ui_re=' "$DIR/evals/task-eval.sh")" ] \
+  && [ "$(grep -E '^exclude_re=' "$DIR/hooks/quality-nudge.sh")" = "$(grep -E '^exclude_re=' "$DIR/evals/task-eval.sh")" ]; } \
+  && ok "task-eval: detect uses the same UI and exclude patterns as the nudge hook" \
+  || bad "task-eval: detect uses the same UI and exclude patterns as the nudge hook"
+te_h="$("$DIR/evals/task-eval.sh" --help)"
+printf '%s' "$te_h" | grep -q 'Exit: 0 pass' && printf '%s' "$te_h" | grep -q 'never a receipt' \
+  && ok "task-eval: --help includes the exit codes and the --gates-only rule" \
+  || bad "task-eval: --help includes the exit codes and the --gates-only rule"
+te_m="$("$DIR/evals/task-eval.sh" run --goal 2>&1)"; te_cm=$?
+{ [ "$te_cm" = 2 ] && printf '%s' "$te_m" | grep -q 'needs a value'; } \
+  && ok "task-eval: a flag without its value is a usage error (exit 2), not a crash" \
+  || bad "task-eval: a flag without its value is a usage error (exit 2), not a crash"
+
 # Every entry must carry an anchor and an origin, or the run reports a behaviour
 # it cannot actually check and a half-written entry passes as coverage.
 ev_bad=0
@@ -1290,6 +1421,25 @@ PYEOF
       bad "quality-nudge finds fresh verify evidence in ~/.ai-context, from any worktree"
     fi
     git -C "$QN" worktree remove --force "$QNW" >/dev/null 2>&1
+
+    # A design eval run (~/.ai/task-eval, under <repo>-evals/runs/) is the same evidence.
+    QNH2="$(mktemp -d)"; QNF3="$(mktemp -d)"; mkdir -p "$QNH2/.ai-context/$(basename "$QN")-evals/runs/r1"
+    # A blocked run (or an empty verdict.json) is not evidence: the nudge still fires.
+    printf '{"verdict": "blocked"}' > "$QNH2/.ai-context/$(basename "$QN")-evals/runs/r1/verdict.json"
+    qblk="$(printf '{"cwd":"%s"}' "$QN" | HOME="$QNH2" AI_NUDGE_STATE="$QNF3" HOOK_PLATFORM=codex bash "$DIR/hooks/quality-nudge.sh" 2>/dev/null)"
+    QNF3="$(mktemp -d)"
+    printf '{"verdict": "pass", "graderStatus": "ran"}' > "$QNH2/.ai-context/$(basename "$QN")-evals/runs/r1/verdict.json"
+    qeval="$(printf '{"cwd":"%s"}' "$QN" | HOME="$QNH2" AI_NUDGE_STATE="$QNF3" HOOK_PLATFORM=codex bash "$DIR/hooks/quality-nudge.sh" 2>/dev/null)"
+    if printf '%s' "$qeval" | jq -e '.continue==true and (.systemMessage|test("run /verify")|not)' >/dev/null 2>&1; then
+      ok "quality-nudge counts a fresh passing design eval run as UI evidence"
+    else
+      bad "quality-nudge counts a fresh passing design eval run as UI evidence"
+    fi
+    if printf '%s' "$qblk" | jq -e '.systemMessage|test("run /verify")' >/dev/null 2>&1; then
+      ok "quality-nudge does not count a blocked design eval run"
+    else
+      bad "quality-nudge does not count a blocked design eval run"
+    fi
 
     QNC="$(mktemp -d)"; QNCS="$(mktemp -d)"
     ( cd "$QNC" && git init -q && git config user.email t@t.t && git config user.name t \

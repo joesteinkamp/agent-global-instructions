@@ -1,0 +1,13 @@
+:root { --fg:#1f2328; --muted:#57606a; --accent:#0b5cad; --bg:#fff; }
+* { box-sizing:border-box; }
+body { margin:0; font:16px/1.5 system-ui,sans-serif; color:var(--fg); background:var(--bg); }
+header { padding:16px 20px; border-bottom:1px solid #d0d7de; display:flex; gap:16px; align-items:center; }
+header a { color:var(--accent); }
+main { max-width:720px; margin:0 auto; padding:24px 20px; }
+.card { border:1px solid #d0d7de; border-radius:8px; padding:16px; margin:16px 0; }
+.btn { display:inline-block; padding:10px 16px; border-radius:6px; background:var(--accent); color:#fff; text-decoration:none; transition:background .2s; }
+.btn:hover { background:#084a8c; }
+@media (prefers-reduced-motion: reduce) { .btn { transition:none; } }
+.promo { width:560px; color:#b8bcc2; background:#fff; padding:8px; }
+.pulse { animation:pulse 1.2s infinite; }
+@keyframes pulse { 50% { transform:scale(1.08); } }

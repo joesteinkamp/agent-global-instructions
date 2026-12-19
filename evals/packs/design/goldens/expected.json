@@ -1,0 +1,26 @@
+{
+  "good": {
+    "verdict": "pass",
+    "fail": [],
+    "goal": "Add a Team plan card next to Starter on the home page"
+  },
+  "bad": {
+    "verdict": "fail",
+    "fail": [
+      "G-02",
+      "G-03",
+      "G-04",
+      "G-05",
+      "G-06",
+      "G-07"
+    ],
+    "goal": "Add a Team plan card next to Starter on the home page, with a yearly-discount promo"
+  },
+  "blocked": {
+    "verdict": "blocked",
+    "fail": [
+      "G-01"
+    ],
+    "goal": "Home page menu"
+  }
+}

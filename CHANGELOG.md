@@ -12,6 +12,79 @@ so the log reads as the project's decision history, not just a list of diffs.
 ## [Unreleased]
 
 ### Added
+- **Task evals: screenshots graded on every material UI change, design pack first (2026-12-18, Claude).**
+  The ask: "these screenshots to evaluate should be a part of evals all the
+  time when doing new design work … build out an eval system for different
+  tasks, and in this one doing it for design."
+  - **What changed:**
+    - `evals/task-eval.sh`, linked as `~/.ai/task-eval`: an engine that finds a
+      pack, builds and serves the working tree (and the default branch, from a
+      temporary worktree, as "before"), runs the pack, and ends in one
+      `TASK_EVAL pack= verdict= gates= screenshots= score= grader= run=` line.
+      Runs live in `~/.ai-context/<repo>-evals/`, never in the project. It also has
+      `detect`, `example --write`, `receipt` and `baseline accept` subcommands.
+    - The design pack (`evals/packs/design/`) captures every route × breakpoint ×
+      state at DSF 2, before and after. Its deterministic gates G-01..G-09 are:
+      evidence, axe serious/critical, console, first-party requests, motion
+      under reduced motion, horizontal overflow, undeclared regression on
+      untouched routes, a token-drift stub, and clipped content (warn). A
+      cross-vendor grader, chosen by the author's model family, scores the
+      screenshots. Each image carries a random code the grader must read back,
+      and a grader that misses any drops a pass to `with-issues`. Graders run
+      from their own directory, so the goldens' answer key is out of easy reach.
+      The author's family comes from exactly one host's environment markers;
+      anything else needs `--author`.
+    - `verdict.json` schema v1 and `evals/check-verdict.sh`, with 11 honesty
+      rules and 23 fixtures. A contract-invalid verdict exits 2 as `invalid`.
+    - Wiring:
+      - `template.md` gets "Design work ships with its eval run" (BEH-53).
+      - `/verify` runs the eval, and no run or a `blocked` verdict means
+        unverified (BEH-54).
+      - `/critique`, `/handoff` and `/figma-parity` reuse a fresh run.
+      - The `quality-nudge` hook counts a passing, graded run of this tree as
+        evidence.
+      - `install-skills.sh` and `uninstall.sh` add and remove the CLI link.
+    - Goldens: a good, a bad and a blocked fixture site, run locally. `--live`
+      adds a grader check with the gate details withheld.
+  - **Why this approach:** your grill answers:
+    - The harness ships the runner, and each project adds `evals/design.json`.
+    - Enforcement is the template rule, plus `/verify` failing with no run, plus
+      an advisory nudge.
+    - "Before" comes from the default branch, and baselines stay outside git.
+    - The grader is cross-vendor and advisory, while the gates stay
+      deterministic.
+    - One grader by default, with `--panel` on demand.
+
+    Gates decide pass/fail/blocked; a grader can only lower a pass. A pass is
+    always downgraded to `with-issues` in three cases: no successful grade, a
+    grade from only a weak fallback (GPT-6 Luna missed every blocker on the
+    bad golden when agy was out of quota), or a blocker finding anywhere. Three
+    cross-vendor refuter rounds (Gemini 4 Neon) took the branch from "refuted, 8
+    critical" to "holds with issues". The live golden caught one regression the
+    refuter missed.
+  - **Considered and rejected:**
+    - The rival plan's hard block at PR time. You chose no hard block.
+    - Grading the UX from the code when no browser is available. That fallback
+      is removed, because it let a design grade exist without anyone looking at
+      the screen.
+    - Committing baselines and screenshots to git. They are machine-local.
+    - Static `transition` declarations as the reduced-motion signal. They
+      false-failed every Tailwind site, so the gate now samples running
+      animations instead.
+    - Dropping unsourced grader findings. That let a blocker vanish and a fail
+      read as pass, so they are now kept aside and still count.
+    - Running the browser goldens in CI. CI is bash plus jq on Linux and macOS,
+      with no Chromium.
+  - **Known gaps:**
+    - A read-back code proves an image was opened, not that the design in it
+      was studied.
+    - agy and grok have no author marker yet, so they need `--author`.
+    - Prompt injection is mitigated, not isolated.
+    - G-09 sees only the viewport edge.
+    - G-07's diff can miss faint or small regressions.
+    - For work authored by Claude, agy is the only tier-1 grader from another
+      family.
+    - agy sessions have only the rule and `/verify`, no Stop hook.
 - **Model routing by kind of work (2026-12-18, Claude).**
   The ask: Joe kept ending up on a model that wasn't the best for the job.
   Design (Astra 6.3 beats Opus 5.5 at product design), architecture versus

@@ -34,11 +34,15 @@ for ex in examples/*.env; do b=$(basename "$ex" .env)
 The full CI matrix, runnable locally and in this order:
 
 ```sh
-shellcheck --shell=bash ./*.sh swarm model-pick hooks/*.sh evals/*.sh lib/*.sh contracts/*.sh
+shellcheck --shell=bash ./*.sh swarm model-pick hooks/*.sh evals/*.sh evals/packs/*/goldens/*.sh lib/*.sh contracts/*.sh
 ./test.sh          # structure + pinned instruction text
 ./evals/run.sh     # every behaviour in evals/behaviours.md still has an anchor
 ./verify-skills.sh # vendored skill trees haven't drifted
 ```
+
+Not in CI (it needs Chromium): after touching `evals/task-eval.sh` or
+`evals/packs/design/`, run `./evals/packs/design/goldens/run.sh` (gates only)
+and, when the grader or its prompt changed, `--live`, which spends grader quota.
 
 ## What a cut or reword will break
 

@@ -10,7 +10,7 @@
 #   QUALITY_MIN_LINES=120 changed code lines
 # UI guidance is included only when the diff is material, has at least
 # QUALITY_UI_MIN_LINES=80 changed code lines, touches UI/route-ish paths, and has
-# no fresh verify report. Improve guidance is included at
+# no fresh verify report or design eval run (~/.ai-context/<repo>-evals/runs/). Improve guidance is included at
 # IMPROVE_MIN_FILES=8 or IMPROVE_MIN_LINES=200.
 #
 # A turn-end hook must stay fast in a tree with thousands of new files, so
@@ -36,8 +36,8 @@ git -C "$cwd" rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 0
 
 # Keep generated evidence and prose-only work from creating quality pressure.
 # A project can override this with QUALITY_EXCLUDE_RE.
-exclude_re="${QUALITY_EXCLUDE_RE:-(^|/)(docs?|documentation|audits?|artifacts?|verify|screenshots?|reports?)/|(^|/)(README|CHANGELOG|CONTRIBUTING|CODE_OF_CONDUCT|SECURITY)(\.[^/]*)?$|\.(md|markdown|mdown|rst|txt|png|jpe?g|gif|webp|pdf)$}"
-ui_re="${QUALITY_UI_RE:-\.(tsx?|jsx?|vue|svelte|astro|css|s[ac]ss|less|html?)$|(^|/)(components?|pages|routes|views|layouts|app|ui|styles?)/}"
+exclude_re="${QUALITY_EXCLUDE_RE:-(^|/)(docs?|documentation|audits?|artifacts?|verify|screenshots?|reports?|api)/|(^|/)(README|CHANGELOG|CONTRIBUTING|CODE_OF_CONDUCT|SECURITY)(\.[^/]*)?$|\.(md|markdown|mdown|rst|txt|png|jpe?g|gif|webp|pdf)$}"
+ui_re="${QUALITY_UI_RE:-\.(tsx?|jsx?|vue|svelte|astro|css|s[ac]ss|less|html?)$|(^|/)(components?|pages|routes|views|layouts|app|ui|styles?)/|(^|/)DESIGN\.json$}"
 
 # Changed tracked + untracked paths. Newline-bearing filenames are rare and not
 # worth making this advisory hook complex enough to risk blocking a turn.
@@ -117,8 +117,17 @@ if [ -n "$ui_files" ] && { [ "$lines" -ge "$ui_min_lines" ] || [ "$read_untracke
   common="$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
   if [ -n "$common" ]; then repo_name="$(basename "${common%/.git}")"; else repo_name="$(basename "$cwd")"; fi
   report=""
-  for r in "$HOME/.ai-context/$repo_name-verify"/*/report.html; do
+  # A design eval run (~/.ai/task-eval, which /verify runs) counts as the same evidence.
+  for r in "$HOME/.ai-context/$repo_name-verify"/*/report.html "$HOME/.ai-context/$repo_name-evals"/runs/*/verdict.json; do
     [ -e "$r" ] || continue
+    # A blocked, failed, empty or unreadable eval run is not evidence the UI was checked.
+    # The same bar as `task-eval receipt`: a passing top-level verdict (a grader's nested
+    # verdict doesn't count), a valid contract, a grader that ran (not --gates-only), and a
+    # capture of this tree (not an outside --base URL).
+    case "$r" in *.json)
+      jq -e '(.verdict == "pass" or .verdict == "with-issues") and (.contractErrors // [] | length) == 0
+             and .graderStatus != "not-run" and ((.repo.afterSource // "tree") == "tree")' "$r" >/dev/null 2>&1 || continue ;;
+    esac
     if [ -z "$report" ] || [ "$r" -nt "$report" ]; then report="$r"; fi
   done
   stale=1
@@ -130,7 +139,7 @@ if [ -n "$ui_files" ] && { [ "$lines" -ge "$ui_min_lines" ] || [ "$read_untracke
 $ui_files
 EOF
   fi
-  [ "$stale" -eq 1 ] && notes="${notes} Material UI/route files changed without newer verify evidence: per the resident rule, run /verify before handing this off."
+  [ "$stale" -eq 1 ] && notes="${notes} Material UI/route files changed without a newer design eval: per the resident rules, run /verify before handing this off (it runs ~/.ai/task-eval run)."
 fi
 
 improve_files="${IMPROVE_MIN_FILES:-8}"
