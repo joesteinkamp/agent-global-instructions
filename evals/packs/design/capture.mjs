@@ -85,8 +85,11 @@ try {
           if (cfg.fullPage !== false) {
             await page.evaluate(async () => {
               const step = Math.max(200, Math.floor(innerHeight * 0.8));
-              for (let y = 0; y < document.documentElement.scrollHeight; y += step) { scrollTo(0, y); await new Promise((r) => setTimeout(r, 80)); }
-              scrollTo(0, 0);
+              // behavior:'instant' — a page with scroll-behavior:smooth would otherwise animate each
+              // step, get interrupted by the next one, and never reach the bottom.
+              for (let y = 0; y < document.documentElement.scrollHeight; y += step) { scrollTo({ top: y, behavior: 'instant' }); await new Promise((r) => setTimeout(r, 80)); }
+              scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }); await new Promise((r) => setTimeout(r, 120));
+              scrollTo({ top: 0, behavior: 'instant' });
             });
             await page.waitForTimeout(cfg.settleMs ?? 300);
           }
