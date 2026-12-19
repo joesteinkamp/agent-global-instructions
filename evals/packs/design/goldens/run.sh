@@ -2,8 +2,12 @@
 # goldens/run.sh — the design pack's own eval: do the gates pass a good change and
 # fail a bad one, for the right reasons? Needs node, jq, python3 and Playwright's
 # Chromium; no model and no network. Not part of the bash+jq CI (no browser there):
-#   ./evals/packs/design/goldens/run.sh            # exit 0 when every golden behaves
+#   ./evals/packs/design/goldens/run.sh            # gates only: exit 0 when every golden behaves
+#   ./evals/packs/design/goldens/run.sh --live     # also grade with the cross-vendor model and
+#                                                  # check it separates good from bad (spends quota)
 set -uo pipefail
+LIVE=0; [ "${1:-}" = "--live" ] && LIVE=1
+GRADE=(--gates-only); [ "$LIVE" = 1 ] && GRADE=(--author "${TASK_EVAL_AUTHOR:-anthropic}")
 G="$(cd "$(dirname "$0")" && pwd)"
 ENGINE="$G/../../../task-eval.sh"
 OUT="$(mktemp -d "${TMPDIR:-/tmp}/design-goldens.XXXXXX")"
@@ -16,7 +20,7 @@ BASE="$(serve base)"; GOOD="$(serve good)"; BAD="$(serve bad)"
 fails=0
 check() {  # $1 name  $2 config  $3 after-url
   local run="$OUT/$1" got want gotfail wantfail
-  "$ENGINE" run --config "$G/$2" --base "$3" --before "$BASE" --out "$run" --goal "golden: $1" >"$OUT/$1.log" 2>&1
+  "$ENGINE" run --config "$G/$2" --base "$3" --before "$BASE" --out "$run" --goal "$(jq -r --arg k "$1" '.[$k].goal // "golden"' "$G/expected.json")" "${GRADE[@]}" >"$OUT/$1.log" 2>&1
   got="$(jq -r .verdict "$run/verdict.json" 2>/dev/null)"
   gotfail="$(jq -r '[.gates.results[] | select(.status=="fail") | .id] | sort | join(",")' "$run/verdict.json" 2>/dev/null)"
   want="$(jq -r --arg k "$1" '.[$k].verdict' "$G/expected.json")"
@@ -30,5 +34,17 @@ check() {  # $1 name  $2 config  $3 after-url
 check good config.json "$GOOD"
 check bad config.json "$BAD"
 check blocked config-blocked.json "$GOOD"
+if [ "$LIVE" = 1 ]; then
+  # The grader golden: it must see the planted defects. Bad scores well below good,
+  # and bad carries at least one blocker.
+  gs="$(jq -r '.graders[0].overallScore // empty' "$OUT/good/verdict.json")"
+  bs="$(jq -r '.graders[0].overallScore // empty' "$OUT/bad/verdict.json")"
+  bb="$(jq -r '[.graders[0].findings[]? | select(.severity=="blocker")] | length' "$OUT/bad/verdict.json")"
+  if [ -n "$gs" ] && [ -n "$bs" ] && [ "$((gs - bs))" -ge 30 ] && [ "$bb" -ge 1 ]; then
+    echo "PASS  grader separates good ($gs) from bad ($bs, $bb blocker(s))"
+  else
+    echo "FAIL  grader: good=${gs:-none} bad=${bs:-none} blockers=$bb (want good − bad ≥ 30 and ≥ 1 blocker)"; fails=$((fails+1))
+  fi
+fi
 echo "artifacts: $OUT"
 [ "$fails" -eq 0 ]

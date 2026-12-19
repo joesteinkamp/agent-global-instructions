@@ -3,6 +3,7 @@
 #
 #   task-eval run      [--pack design] [--config evals/design.json] [--base <url>]
 #                      [--before default|none|<url>] [--goal "<text>"] [--out <dir>]
+#                      [--author anthropic|google|openai|xai] [--gates-only] [--panel]
 #   task-eval detect   # prints the pack the current diff calls for ("design"), or nothing
 #   task-eval receipt  [--pack design]   # exit 0 when a run covers the current tree
 #   task-eval baseline accept <run dir>  # promote a run's "after" capture to the approved baseline
@@ -95,6 +96,88 @@ cleanup() {
   return 0
 }
 
+# ---- the cross-vendor grader (advisory) -------------------------------------
+# Routing by the author's model family. A grader is never the author's family.
+# Override with TASK_EVAL_GRADER="cli:model" (and TASK_EVAL_PANEL for the second).
+family_of() { case "$1" in agy) echo Google ;; codex) echo OpenAI ;; claude) echo Anthropic ;; grok) echo xAI ;; *) echo unknown ;; esac; }
+graders_for() {   # $1 author family (lowercase) → "cli:model" lines, primary first
+  case "$1" in
+    anthropic) echo "agy:gemini-4-carbon-high"; echo "codex:gpt-6-luna" ;;
+    google)    echo "claude:opus"; echo "codex:gpt-6-luna" ;;
+    openai|xai) echo "agy:gemini-4-carbon-high"; echo "claude:opus" ;;
+  esac
+}
+author_family() {
+  [ -n "${1:-}" ] && { echo "$1" | tr '[:upper:]' '[:lower:]'; return; }
+  [ -n "${TASK_EVAL_AUTHOR:-}" ] && { echo "$TASK_EVAL_AUTHOR" | tr '[:upper:]' '[:lower:]'; return; }
+  [ -n "${CLAUDECODE:-}" ] && { echo anthropic; return; }
+  return 1
+}
+
+# grade <run> <pack> <cli:model> <authorFamily>: runs one grader, appends to verdict.json
+grade() {
+  local run="$1" pack="$2" spec="$3" author="$4" cli model word dir prompt raw json imgs=() lines="" id f
+  cli="${spec%%:*}"; model="${spec#*:}"
+  command -v "$cli" >/dev/null || { echo "task-eval: grader $cli not installed" >&2; return 1; }
+  dir="$run/grader-$cli"; mkdir -p "$dir"
+  # The canary: an image holding a random word. A grader that can't repeat it never
+  # looked at the images, and its grade is discarded.
+  word="CANARY-$(od -An -N2 -tu2 /dev/urandom | tr -d ' ')"
+  node "$PACKS/$pack/canary.mjs" "$word" "$dir/canary.png" >/dev/null 2>&1 || { echo "task-eval: could not render the canary" >&2; return 1; }
+  while IFS=$'\t' read -r id f; do
+    [ -f "$run/$f" ] || continue
+    lines+="- $id: $run/$f"$'\n'; imgs+=("$run/$f")
+  done < <(jq -r '.evidence.screenshots[] | select(.touched and .error == null) | ([.id, .file] | @tsv), (if .diff then ([.id + " (diff)", .diff.file] | @tsv) else empty end)' "$run/verdict.json" | head -16)
+  lines+="- canary: $dir/canary.png"$'\n'; imgs+=("$dir/canary.png")
+  local design="none"; [ -f "$TOP/DESIGN.md" ] && design="$TOP/DESIGN.md (read it)"
+  prompt="$(GOAL="$(jq -r '.goal // "not stated"' "$run/verdict.json")" DESIGN_MD="$design" \
+            GATES="$(jq -r '.gates.results[] | "- \(.id) \(.name): \(.status) — \(.detail)"' "$run/verdict.json")" IMAGES="$lines" \
+            python3 -c 'import os,sys; t=sys.stdin.read()
+for k in ("GOAL","DESIGN_MD","GATES","IMAGES"): t=t.replace("{{"+k+"}}", os.environ[k])
+print(t)' < "$PACKS/$pack/grade.md")"
+  case "$cli" in
+    agy)
+      ( cd "$TOP" && timeout 900 agy --model "$model" --add-dir "$run" --disable-slash-commands --output-format json \
+          -p "Read files with your file-view tool only. Run no shell commands and write no files. Your working directory is $TOP.
+
+$prompt" ) > "$dir/log" 2>&1
+      raw="$(grep '^{' "$dir/log" | tail -1 | jq -r '.response // empty')" ;;
+    codex)
+      ( cd "$run" && timeout 900 codex exec --skip-git-repo-check --sandbox read-only -m "$model" \
+          --output-last-message "$dir/last.txt" "$prompt" -i "${imgs[@]}" ) > "$dir/log" 2>&1 < /dev/null
+      raw="$(cat "$dir/last.txt" 2>/dev/null)" ;;
+    claude)
+      ( cd "$run" && timeout 900 claude -p --model "$model" --allowedTools Read -- "$prompt" ) > "$dir/log" 2>&1 < /dev/null
+      raw="$(cat "$dir/log")" ;;
+    *) echo "task-eval: no dispatch for grader $cli" >&2; return 1 ;;
+  esac
+  json="$(printf '%s' "$raw" | python3 -c 'import sys,json,re
+t=sys.stdin.read(); m=re.search(r"\{.*\}", t, re.S)
+try: print(json.dumps(json.loads(m.group(0))))
+except Exception: sys.exit(1)')" || { echo "task-eval: grader $spec returned no JSON (see $dir/log)" >&2; return 1; }
+  printf '%s' "$json" > "$dir/grade.json"
+  if [ "$(jq -r '.canary // ""' <<<"$json")" != "$word" ]; then
+    echo "task-eval: grader $spec failed the canary (it did not look at the images); its grade is discarded" >&2; return 1
+  fi
+  local tmp; tmp="$(mktemp)"
+  jq --argjson g "$json" --arg cli "$cli" --arg model "$model" --arg fam "$(family_of "$cli")" --arg author "$author" '
+    ([.evidence.screenshots[] | .id, (.id + " (diff)")] + [.gates.results[] | .id]) as $refs
+    | ($g.findings // []) as $all
+    | [ $all[] | select(((.evidence.ref // "") | tostring) as $r | ($refs | index($r)) != null or ($r | test("^[^ :]+:[0-9]+$"))) ] as $kept
+    | .graders += [{cli: $cli, model: $model, family: $fam, authorFamily: $author, sawScreenshots: true,
+                    verdict: ($g.verdict // "with-issues"), overallScore: ($g.overallScore // null),
+                    dimensions: ($g.dimensions // {}), findings: $kept, droppedUnsourced: (($all | length) - ($kept | length))}]
+    | .graderStatus = "ran"
+    | if .verdict == "pass" and ([.graders[].findings[] | select(.severity == "blocker")] | length) > 0 then .verdict = "with-issues" else . end
+  ' "$run/verdict.json" > "$tmp" && mv "$tmp" "$run/verdict.json"
+}
+
+result_line() {
+  jq -r --arg run "$1" '
+    ([.gates.results[] | select(.hard)]) as $h
+    | "TASK_EVAL pack=\(.pack) verdict=\(.verdict) gates=\([$h[] | select(.status == "pass")] | length)/\($h | length) screenshots=\([.evidence.screenshots[] | select(.error == null)] | length) score=\(if (.graders | length) > 0 then "\(.graders[0].overallScore // "?")/100" else "none" end) grader=\(if (.graders | length) > 0 then ([.graders[] | "\(.cli):\(.model)"] | join(",")) else .graderStatus end) run=\($run)"' "$1/verdict.json"
+}
+
 cmd_detect() { ui_changed >/dev/null && echo design; return 0; }
 
 cmd_receipt() {
@@ -120,7 +203,7 @@ cmd_baseline() {
 }
 
 cmd_run() {
-  local pack="design" cfg="" base="" before="default" goal="" out=""
+  local pack="design" cfg="" base="" before="default" goal="" out="" author="" gates_only=0 panel=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --pack) pack="$2"; shift 2 ;;
@@ -129,11 +212,14 @@ cmd_run() {
       --before) before="$2"; shift 2 ;;
       --goal) goal="$2"; shift 2 ;;
       --out) out="$2"; shift 2 ;;
+      --author) author="$2"; shift 2 ;;
+      --gates-only) gates_only=1; shift ;;
+      --panel) panel=1; shift ;;
       *) die "unknown option $1" ;;
     esac
   done
   [ -d "$PACKS/$pack" ] || die "no pack named $pack (have: $(for d in "$PACKS"/*/; do d="${d%/}"; printf '%s ' "${d##*/}"; done))"
-  local top; top="$(repo_root || pwd)"
+  local top; top="$(repo_root || pwd)"; TOP="$top"
   cfg="${cfg:-$top/evals/$pack.json}"
   [ -f "$cfg" ] || die "no config at $cfg — copy $PACKS/$pack/config.example.json there and list your routes"
   cfg="$(readlink -f "$cfg")"
@@ -175,12 +261,31 @@ cmd_run() {
   jq -n --arg name "$(repo_name)" --arg sha "$(git rev-parse --short HEAD 2>/dev/null)" --arg fp "$(fingerprint)" \
         --arg src "$before_src" --arg goal "$goal" \
         '{repo: {name: $name, sha: $sha, fingerprint: $fp}, beforeSource: $src, goal: (if $goal == "" then null else $goal end)}' > "$RUN/meta.json"
-  local rc=0 line
-  line="$(node "$PACKS/$pack/gates.mjs" --config "$cfg" --run "$RUN" --meta "$RUN/meta.json")" || rc=$?
+  # gates.mjs exits by verdict; the verdict itself is read back from verdict.json below.
+  node "$PACKS/$pack/gates.mjs" --config "$cfg" --run "$RUN" --meta "$RUN/meta.json" >/dev/null || true
+  [ -f "$RUN/verdict.json" ] || die "the $pack pack wrote no verdict.json"
+
+  # Grade only work that got past the gates' evidence check; a blocked run has nothing to look at.
+  if [ "$gates_only" = 0 ] && [ -f "$PACKS/$pack/grade.md" ] && [ "$(jq -r .verdict "$RUN/verdict.json")" != blocked ]; then
+    local fam specs spec n=0
+    if fam="$(author_family "$author")"; then
+      specs="$( { [ -n "${TASK_EVAL_GRADER:-}" ] && echo "$TASK_EVAL_GRADER" && echo "${TASK_EVAL_PANEL:-}"; } || graders_for "$fam")"
+      while IFS= read -r spec; do
+        [ -n "$spec" ] || continue
+        n=$((n+1)); [ "$n" -gt 1 ] && [ "$panel" = 0 ] && break
+        [ "$(family_of "${spec%%:*}" | tr '[:upper:]' '[:lower:]')" = "$fam" ] && { echo "task-eval: skipping $spec, same family as the author" >&2; continue; }
+        grade "$RUN" "$pack" "$spec" "$(echo "${fam:0:1}" | tr '[:lower:]' '[:upper:]')${fam:1}" || true
+      done <<<"$specs"
+      [ "$(jq -r .graderStatus "$RUN/verdict.json")" = ran ] || { local t; t="$(mktemp)"; jq '.graderStatus = "failed"' "$RUN/verdict.json" > "$t" && mv "$t" "$RUN/verdict.json"; }
+    else
+      echo "task-eval: author model family unknown; pass --author to get a cross-vendor grade" >&2
+    fi
+  fi
+  "$ROOT/evals/check-verdict.sh" "$RUN/verdict.json" >/dev/null || { echo "task-eval: verdict.json failed its contract:" >&2; "$ROOT/evals/check-verdict.sh" "$RUN/verdict.json" >&2; }
   node "$PACKS/$pack/report.mjs" --run "$RUN" >/dev/null
   echo "report: $RUN/report.html"
-  echo "$line"
-  return "$rc"
+  result_line "$RUN"
+  case "$(jq -r .verdict "$RUN/verdict.json")" in pass|with-issues) return 0 ;; blocked) return 3 ;; *) return 1 ;; esac
 }
 
 case "${1:-}" in
