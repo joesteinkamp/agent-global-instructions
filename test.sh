@@ -4702,6 +4702,10 @@ t0="$(date +%s)"; mh env AIGI_PROBE_TIMEOUT=2 "$MH" --refresh --quiet; t1="$(dat
 [ $((t1 - t0)) -lt 15 ] && jq -e '.clis.claude.status == "unknown"' "$RT/hh/model-health.json" >/dev/null 2>&1 \
   && ok "model-health bounds a hanging CLI and records it unknown, not logged out ($((t1 - t0))s)" \
   || bad "model-health bounds a hanging CLI ($((t1 - t0))s, $(jq -c .clis.claude "$RT/hh/model-health.json" 2>/dev/null))"
+t0="$(date +%s)"; mh env AIGI_PROBE_TIMEOUT=2 AIGI_SHELL_TIMEOUT=1 "$MH" --refresh --quiet; t1="$(date +%s)"
+[ $((t1 - t0)) -lt 15 ] && jq -e '.clis.claude.status == "unknown"' "$RT/hh/model-health.json" >/dev/null 2>&1 \
+  && ok "model-health bounds a hanging CLI with no timeout binary (stock macOS) too ($((t1 - t0))s)" \
+  || bad "model-health bounds a hanging CLI with no timeout binary ($((t1 - t0))s, $(jq -c .clis.claude "$RT/hh/model-health.json" 2>/dev/null))"
 mh env AIGI_NO_PROBE=1 "$MH" --refresh --quiet
 jq -e '[.clis[] | .status] | all(. == "unknown")' "$RT/hh/model-health.json" >/dev/null 2>&1 \
   && ok "model-health with AIGI_NO_PROBE=1 probes nothing" || bad "model-health with AIGI_NO_PROBE=1 probes nothing"

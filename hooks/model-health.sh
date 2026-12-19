@@ -44,10 +44,21 @@ cached() { if [ -f "$HF" ] && jq -e . "$HF" >/dev/null 2>&1; then cat "$HF"; els
 
 tmo() { # run with a timeout, wherever timeout lives
   local t
-  for t in timeout gtimeout "$HOME/.local/bin/timeout"; do
-    if command -v "$t" >/dev/null 2>&1; then "$t" "$PROBE_TIMEOUT" "$@"; return; fi
-  done
-  "$@"
+  if [ "${AIGI_SHELL_TIMEOUT:-0}" != 1 ]; then
+    for t in timeout gtimeout "$HOME/.local/bin/timeout"; do
+      if command -v "$t" >/dev/null 2>&1; then "$t" "$PROBE_TIMEOUT" "$@"; return; fi
+    done
+  fi
+  # No timeout binary (stock macOS before install): run the command as its own
+  # process group and kill the whole group at the deadline, exit 124 like timeout.
+  ( set -m
+    "$@" & pid=$!
+    ( sleep "$PROBE_TIMEOUT"; kill -TERM -- -"$pid" 2>/dev/null ) >/dev/null 2>&1 &
+    w=$!
+    wait "$pid"; rc=$?
+    kill "$w" 2>/dev/null
+    [ "$rc" -ge 128 ] && rc=124
+    exit "$rc" )
 }
 
 display_present() {

@@ -91,12 +91,9 @@ nocat=0; [ -f "$AI_DIR/model-catalog.json" ] || nocat=1
 today="$(date +%Y-%m-%d)"
 dj="$(printf '%s\n' ${demands[@]+"${demands[@]}"} | jq -R -s 'split("\n")|map(select(length>0))')"
 
-result="$(jq -n \
-  --argjson S "$S" --argjson O "$O" --argjson OL "$OL" --argjson UL "$UL" \
-  --argjson C "$C" --argjson H "$H" --argjson P "$P" --argjson demands "$dj" \
-  --arg kind "$kind" --arg tier "$tier" --arg refute "$refute" --argjson fanout "$fanout" \
-  --arg apps "$apps" --arg today "$today" --argjson now "$now" \
-  --arg nocat "$nocat" --arg ignore "${AIGI_IGNORE_OBSERVATIONS:-0}" --arg ai "$AI_DIR" -f /dev/stdin <<'JQ'
+# The jq program lives in a variable: bash 3.2 can't parse a heredoc with quotes
+# and parentheses inside "$( )".
+IFS= read -r -d '' JQPROG <<'JQ' || true
 $S.models as $M | ($S.kinds[$kind] // {}) as $K |
 def tn: {"T1":1,"T2":2,"T3":3}[.] // 9;
 def tname: "T\(.)";
@@ -237,6 +234,12 @@ def stale($e): newer_exists($e.better) or newer_exists($e.worse);
   end
   end
 JQ
+result="$(jq -n \
+  --argjson S "$S" --argjson O "$O" --argjson OL "$OL" --argjson UL "$UL" \
+  --argjson C "$C" --argjson H "$H" --argjson P "$P" --argjson demands "$dj" \
+  --arg kind "$kind" --arg tier "$tier" --arg refute "$refute" --argjson fanout "$fanout" \
+  --arg apps "$apps" --arg today "$today" --argjson now "$now" \
+  --arg nocat "$nocat" --arg ignore "${AIGI_IGNORE_OBSERVATIONS:-0}" --arg ai "$AI_DIR" "$JQPROG"
 )" || die "could not evaluate routing data (run contracts/check-routing.sh)"
 
 code="$(printf '%s' "$result" | jq -r '.exit')"
