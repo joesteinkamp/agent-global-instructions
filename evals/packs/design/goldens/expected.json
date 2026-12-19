@@ -1,0 +1,5 @@
+{
+  "good":    { "verdict": "pass",    "fail": [] },
+  "bad":     { "verdict": "fail",    "fail": ["G-02", "G-05", "G-06", "G-07"] },
+  "blocked": { "verdict": "blocked", "fail": ["G-01"] }
+}
