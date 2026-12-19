@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Model strengths by kind of work, schema version 1",
+  "description": "routing/strengths.json in the harness, installed to ~/.ai/routing/strengths.json. Shared by every machine: which models are good at which kind of work, in order. Written by /update-model-routing strengths after its review page is approved. contracts/check-routing.sh enforces what JSON Schema can't: ranked ids exist, no id twice in a kind, each kind's output matches its models, board references resolve. Machine-specific reach lives in ~/.ai/model-catalog.json, never here. A reader must ignore fields it does not know and reject a different schemaVersion.",
+  "type": "object",
+  "required": ["schemaVersion", "generatedAt", "models", "kinds", "boards"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "generatedAt": { "$ref": "#/$defs/date" },
+    "note": { "type": "string" },
+    "models": { "type": "object", "propertyNames": { "$ref": "#/$defs/id" }, "additionalProperties": { "$ref": "#/$defs/model" } },
+    "kinds": {
+      "type": "object",
+      "propertyNames": { "enum": ["architecture", "frontend", "build", "review", "product-design", "graphic-design", "motion-design", "research", "writing", "mechanical"] },
+      "additionalProperties": { "$ref": "#/$defs/kind" }
+    },
+    "boards": { "type": "object", "additionalProperties": { "$ref": "#/$defs/board" } }
+  },
+  "$defs": {
+    "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]*[0-9][a-z0-9.-]*$", "description": "Canonical, version-carrying model id, e.g. claude-opus-5.5. Joins strengths, observations and the catalog." },
+    "tier": { "enum": ["T1", "T2", "T3"] },
+    "model": {
+      "type": "object",
+      "required": ["name", "family", "series", "version", "outputs", "tier"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "Display name; equals models[].name in ~/.ai/model-catalog.json when a CLI reaches it." },
+        "family": { "type": "string", "minLength": 1 },
+        "series": { "type": "string", "minLength": 1, "description": "Product line. A higher version in the same series makes observations about this model stale." },
+        "version": { "type": "string", "minLength": 1 },
+        "outputs": { "type": "array", "items": { "enum": ["text", "image", "video"] }, "minItems": 1 },
+        "tier": { "$ref": "#/$defs/tier", "description": "Overall tier: the fallback for kinds this model is not ranked in." },
+        "flagship": { "type": "boolean" },
+        "demands": { "type": "array", "items": { "enum": ["long-context", "reasoning-high", "fabrication-low"] } },
+        "cliHints": { "type": "array", "items": { "type": "string" }, "description": "CLIs that normally reach it, so a logged-out CLI with no catalog row can still be reported." },
+        "apiKeyEnv": { "type": ["string", "null"], "pattern": "^[A-Z][A-Z0-9_]*$" },
+        "apps": { "type": "array", "items": { "type": "string" } },
+        "priceIn": { "type": ["number", "null"], "minimum": 0 },
+        "priceOut": { "type": ["number", "null"], "minimum": 0 },
+        "evidence": { "type": "string" }
+      }
+    },
+    "kind": {
+      "type": "object",
+      "required": ["evidence", "requiredOutput", "tiers"],
+      "properties": {
+        "group": { "enum": ["code", "design", "general"] },
+        "evidence": { "enum": ["measured", "proxy", "unmeasured"] },
+        "requiredOutput": { "enum": ["text", "image", "video"] },
+        "proxyNote": { "type": "string" },
+        "boards": { "type": "array", "items": { "type": "string" } },
+        "tiers": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/tier" },
+          "additionalProperties": { "type": "array", "items": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/id" } }, "description": "Ordered rank groups; ids in one group are a tie, broken by price." }
+        },
+        "why": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    },
+    "board": {
+      "type": "object",
+      "required": ["name", "url", "measures", "retrieved"],
+      "properties": { "name": { "type": "string" }, "url": { "type": "string" }, "measures": { "type": "string" }, "retrieved": { "$ref": "#/$defs/date" } }
+    }
+  }
+}
