@@ -24,7 +24,7 @@
 #
 # Layers (each applied to whichever targets you name):
 #   - instructions (customize.sh --global): all tools, always — the portable core.
-#   - skills (install-skills.sh):           symlinked into ~/.claude/skills, ~/.codex/skills, ~/.cursor/skills.
+#   - skills (install-skills.sh):           symlinked into ~/.claude/skills, ~/.codex/skills, ~/.cursor/skills, ~/.gemini/config/skills.
 #   - roles (install-roles.sh):             per tool (~/.claude, ~/.codex, ~/.cursor agents; ~/.gemini/config/agents) —
 #     the team-role definitions the instructions spawn agents by name from.
 #   - hooks (install-hooks.sh):             per tool.

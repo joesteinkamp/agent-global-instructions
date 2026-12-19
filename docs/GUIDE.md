@@ -69,8 +69,8 @@ Independent parts — use any subset; `./install.sh` wires them all:
 | `extras.local.md` | Optional, gitignored — personal Markdown sections spliced verbatim into every render at `{{EXTRAS}}`. |
 | `examples/` | Two finished sample renders + the `.env` inputs that reproduce them. |
 | `install.sh` / `uninstall.sh` | One-shot installer for every layer, and its clean reverse (configs backed up; instruction files left in place). |
-| `skills/` + `install-skills.sh` | The workflow skills (`skills/<name>/SKILL.md`, one portable file each) → `install-skills.sh` symlinks every one into `~/.claude/skills`, `~/.codex/skills`, and `~/.cursor/skills`, together with the vendored `ux-audit` (design group). |
-| `.agents/skills/` (+ `.claude/skills/` + `.cursor/skills/` symlinks) + `skills-lock.json` + `skills-manifest.json` | Third-party Skills vendored via [`npx skills`](https://skills.sh), project-scoped so they ship with the repo. `.agents/skills/` is the canonical Agent-Skills-standard tree; `.claude/skills/` and `.cursor/skills/` entries are symlinks into it. Currently: `grill-me` / `grill-with-docs` plus their primitives `grilling` and `domain-modeling`, and `ux-audit` (from [joesteinkamp/ux-audit-skill](https://github.com/joesteinkamp/ux-audit-skill); `install-skills.sh` symlinks it globally for Claude/Codex/Cursor). Re-sync with `npx skills update`; the lockfile pins each skill's upstream source + hash — **one file per skill**, which for `ux-audit` is `SKILL.md` out of a 66-file tree. `skills-manifest.json` closes that gap with a hash over each whole tree, recorded and checked by `./verify-skills.sh` (`--update` after a deliberate import, `--list` to see what is vendored); it is the harness's own file and never edits the upstream lockfile. A self-contained `grill-me` is also installed globally (see `skills/grill-me/` below) so `/grill-me` works in any project, not just this repo's checkout. |
+| `skills/` + `install-skills.sh` | The workflow skills (`skills/<name>/SKILL.md`, one portable file each) → `install-skills.sh` symlinks every one into `~/.claude/skills`, `~/.codex/skills`, `~/.cursor/skills`, and `~/.gemini/config/skills`, together with the vendored `ux-audit` (design group). |
+| `.agents/skills/` (+ `.claude/skills/` + `.cursor/skills/` symlinks) + `skills-lock.json` + `skills-manifest.json` | Third-party Skills vendored via [`npx skills`](https://skills.sh), project-scoped so they ship with the repo. `.agents/skills/` is the canonical Agent-Skills-standard tree; `.claude/skills/` and `.cursor/skills/` entries are symlinks into it. Currently: `grill-me` / `grill-with-docs` plus their primitives `grilling` and `domain-modeling`, and `ux-audit` (from [joesteinkamp/ux-audit-skill](https://github.com/joesteinkamp/ux-audit-skill); `install-skills.sh` symlinks it globally for Claude/Codex/Cursor/Antigravity). Re-sync with `npx skills update`; the lockfile pins each skill's upstream source + hash — **one file per skill**, which for `ux-audit` is `SKILL.md` out of a 66-file tree. `skills-manifest.json` closes that gap with a hash over each whole tree, recorded and checked by `./verify-skills.sh` (`--update` after a deliberate import, `--list` to see what is vendored); it is the harness's own file and never edits the upstream lockfile. A self-contained `grill-me` is also installed globally (see `skills/grill-me/` below) so `/grill-me` works in any project, not just this repo's checkout. |
 | `hooks/` + `install-hooks.sh` | Guardrail + observability hooks → merged into each tool's config (Claude / Codex / Cursor / Antigravity). |
 | `*-permissions.snippet.*` + `install-settings.sh` | Per-tool permissions: Claude & Cursor `deny` JSON; Codex `config.toml` sandbox+approval plus actionable native notifications (idempotent, backed up). |
 | `audit.sh` | Read back the tool-call audit log — timeline, stats, or live tail. |
@@ -183,7 +183,9 @@ every option:
 Portable workflow shortcuts, shipped as **skills only**. `skills/<name>/SKILL.md`
 is the single source of truth, written once in a dialect every tool reads, and
 `./install-skills.sh [tool ...]` symlinks each one into `~/.claude/skills`,
-`~/.codex/skills` (invoked `$<name>`), and `~/.cursor/skills`. Every tool reads
+`~/.codex/skills` (invoked `$<name>`), `~/.cursor/skills`, and
+`~/.gemini/config/skills` (Antigravity loads them on demand via progressive
+disclosure). Every tool reads
 the same file, so there are no ports to drift. Add a skill once as
 `skills/<name>/SKILL.md` and every tool picks it up.
 
@@ -207,7 +209,7 @@ left behind.
 | `/research-synthesis` | Notes and transcripts → themes, each backed by evidence (a verbatim quote and its source), with confidence and open questions. Never invents participants or quotes. |
 | `/one-on-one` | 1:1 and feedback prep for a named report from connected sources: talking points and specific, evidence-backed feedback. Read only apart from an optional Gmail draft; may publish a private artifact; never sends. |
 | `/team-digest` | What shipped, what's blocked and what's next across connected sources for a date range (default: the last 7 days). Read only. |
-| `/ux-audit` | *(design group)* UX audit **from a screenshot**. The full [`ux-audit`](https://github.com/joesteinkamp/ux-audit-skill) skill is vendored at `.agents/skills/ux-audit` and symlinked into `~/.claude/skills`, `~/.codex/skills`, and `~/.cursor/skills` at install — Claude/Codex/Cursor run the real engine (15 heuristic frameworks, 0–100 scores, annotated screenshots). Writes + serves a self-contained HTML report. |
+| `/ux-audit` | *(design group)* UX audit **from a screenshot**. The full [`ux-audit`](https://github.com/joesteinkamp/ux-audit-skill) skill is vendored at `.agents/skills/ux-audit` and symlinked into `~/.claude/skills`, `~/.codex/skills`, `~/.cursor/skills`, and `~/.gemini/config/skills` at install — Claude/Codex/Cursor/Antigravity run the real engine (15 heuristic frameworks, 0–100 scores, annotated screenshots). Writes + serves a self-contained HTML report. |
 
 **Skill groups.** Everything in `skills/` is `core`, always installed —
 including the six design-team skills, which install for everyone and do not
@@ -222,7 +224,7 @@ external [project-starter-pack](https://github.com/joesteinkamp/project-starter-
 **vendored in-repo** at `.agents/skills/ux-audit` (pinned in
 `skills-lock.json`; re-sync with `npx skills update`) and this repo is its
 installer — `install-skills.sh` symlinks it into `~/.claude/skills`,
-`~/.codex/skills`, and `~/.cursor/skills`.
+`~/.codex/skills`, `~/.cursor/skills`, and `~/.gemini/config/skills`.
 
 **Improving the ux-audit skill — one-way sync.** The skill is a **separate
 project** developed in its own working checkout of the GitHub repo (e.g.

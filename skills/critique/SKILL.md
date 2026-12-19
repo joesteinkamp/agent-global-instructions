@@ -8,7 +8,7 @@ Run from the wrong directory, they report every brief missing.
 
 Project briefs: run `ls PRODUCT.md DESIGN.md DESIGN.json WRITING.md guardrails 2>/dev/null || true`
 Guardrail registry: run `test -f guardrails/registry.json && echo "guardrails/registry.json, so cite bans by ID" || echo "none"`
-Validate skill: run `ls -d ~/.claude/skills/validate ~/.codex/skills/validate ~/.cursor/skills/validate .agents/skills/validate 2>/dev/null || true`
+Validate skill: run `ls -d ~/.claude/skills/validate ~/.codex/skills/validate ~/.cursor/skills/validate ~/.gemini/config/skills/validate .agents/skills/validate 2>/dev/null || true`
 Project state at start: run `git status --porcelain 2>/dev/null || true` and keep the output; the last step checks it again.
 
 **Critique** looks at a piece of work in progress the way a good design crit does: specific, grounded in
