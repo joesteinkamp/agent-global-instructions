@@ -41,6 +41,9 @@ check blocked config-blocked.json "$GOOD"
 if [ "$LIVE" = 1 ]; then
   # The grader golden: it must see the planted defects with the gate details withheld.
   # Bad scores well below good, and bad carries at least one blocker.
+  # Name the grader: a fallback (agy out of quota → codex Luna) is a weaker test.
+  echo "      grader: good=$(jq -r '[.graders[] | "\(.cli):\(.model)"] | join(",")' "$OUT/good/verdict.json") bad=$(jq -r '[.graders[] | "\(.cli):\(.model)"] | join(",")' "$OUT/bad/verdict.json")"
+  grep -h "task-eval: grader" "$OUT/good.log" "$OUT/bad.log" | sed 's/^/      /' | sort -u
   gs="$(jq -r '.graders[0].overallScore // empty' "$OUT/good/verdict.json")"
   bs="$(jq -r '.graders[0].overallScore // empty' "$OUT/bad/verdict.json")"
   bb="$(jq -r '[.graders[0].findings[]? | select(.severity=="blocker")] | length' "$OUT/bad/verdict.json")"

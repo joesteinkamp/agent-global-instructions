@@ -269,9 +269,11 @@ for i,c in enumerate(t):
     except Exception: continue
     if isinstance(o,dict) and "response" in o: hit=o
 if hit is None: print("none"); sys.exit()
+if hit.get("status") == "ERROR" and not hit.get("response"): print("error"); print(str(hit.get("error") or "unknown error")[:200]); sys.exit()
 print("denied" if hit.get("denied_actions") else "ok"); print(hit.get("response") or "")' "$dir/log")"
       case "$(printf '%s\n' "$agyout" | head -1)" in
         none) echo "task-eval: grader $spec printed no result (crash or timeout; see $dir/log)" >&2; return 1 ;;
+        error) echo "task-eval: grader $spec errored: $(printf '%s\n' "$agyout" | sed -n 2p)" >&2; return 1 ;;
         denied) echo "task-eval: grader $spec attempted denied actions (see $dir/log); its grade is discarded" >&2; return 1 ;;
       esac
       raw="$(printf '%s\n' "$agyout" | tail -n +2)" ;;
@@ -442,6 +444,15 @@ cmd_run() {
       [ "$ok" -gt 0 ] || why="${why:-every grader failed or was skipped (see stderr above)}"
     else
       why="author model family unknown; pass --author anthropic|google|openai|xai"
+    fi
+    # A fallback model below T1 grades, but can miss what the primary would catch (GPT-6
+    # Luna failed the live golden: no blocker on the bad page). A pass it alone graded
+    # drops to with-issues and says to re-grade. TASK_EVAL_WEAK_GRADERS is a model regex.
+    if [ "$ok" -gt 0 ] && jq -e --arg weak "${TASK_EVAL_WEAK_GRADERS:-gpt-6-luna|luna|hydrogen|haiku}" \
+         '[.graders[] | select(.model | test($weak; "i") | not)] | length == 0' "$RUN/verdict.json" >/dev/null; then
+      echo "task-eval: only a weak fallback grader ran; re-grade when the primary is back" >&2
+      local tw; tw="$(mktemp)"
+      jq '.graderNote = "graded only by a fallback model below T1; re-run when the primary grader is available" | if .verdict == "pass" then .verdict = "with-issues" else . end' "$RUN/verdict.json" > "$tw" && mv "$tw" "$RUN/verdict.json"
     fi
     # Grading is advisory, but an ungraded run never reads as a clean pass: it drops to
     # with-issues and says why, so the TASK_EVAL line and the receipt both show it.

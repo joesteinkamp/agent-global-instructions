@@ -73,7 +73,9 @@ family comes from `--author`, `TASK_EVAL_AUTHOR`, or Claude Code's
 environment, normalised to anthropic/google/openai/xai. A grader whose *model*
 is the author's family is skipped whatever CLI carries it. A failing grader
 falls through to the next one; when none succeeds, a passing run becomes
-`with-issues` with a `graderNote`. `--gates-only` runs no grader and is never a
+`with-issues` with a `graderNote`. So does a pass graded only by a fallback
+below T1 (GPT-6 Luna, the only model codex's free plan reaches, separated the
+live golden by 23 points and raised no blocker when agy was out of quota). `--gates-only` runs no grader and is never a
 receipt.
 
 The grader gets copies of the touched routes' after and diff images (ids ending
