@@ -4643,7 +4643,7 @@ UMR="$(tr '\n' ' ' < "$DIR/skills/update-model-routing/SKILL.md" | tr -s ' ')"
 # Fictional fixture (Alpha/Beta/Gamma/Vid labs, CLIs acli/bcli/ccli/dcli/agy). Each
 # golden runs against the real model-pick, then against a copy with that golden's
 # guard removed, and the copy must fail it: a golden that still passes with its
-# guard gone tests nothing. Covers PLAN-model-kinds.md §9 G1–G20.
+# guard gone tests nothing. G1–G20 come from the model-kinds plan (#102), G21–G29 from its verify pass.
 echo "== model routing by kind (model-pick goldens) =="
 MP="$DIR/model-pick"
 RT="$(mktemp -d "${TMPDIR:-/tmp}/aigi_route.XXXXXX")"
