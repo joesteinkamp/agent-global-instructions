@@ -176,7 +176,7 @@ norm_family() {
   esac
 }
 # Host markers, probed 2026-12-18: Claude Code sets CLAUDECODE; codex sets CODEX_THREAD_ID
-# and CODEX_SESSION_ID (agy and grok not yet probed: they need --author). They are inherited, so codex launched from Claude Code carries
+# and CODEX_SESSION_ID (agy's headless mode denies the shell a probe needs, and grok was at its usage limit: both need --author). They are inherited, so codex launched from Claude Code carries
 # both: exactly one family's marker decides, more than one is ambiguous (pass --author).
 detect_family() {
   local found=""
