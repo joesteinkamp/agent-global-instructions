@@ -182,6 +182,29 @@ so the log reads as the project's decision history, not just a list of diffs.
   never route UI copy to it).
 
 ### Changed
+- **`/pr`: merge go-ahead phrases and a Change Log gate (2026-12-20, Claude).**
+  The ask: port uncommitted work from the stale `ai/ship-merge-phrases`
+  worktree, written against the old `/ship`, into `/pr` — the go-forward name,
+  chosen to avoid colliding with built-in skills.
+  - **What changed:** "commit and merge", "ship and merge", "/pr and merge"
+    (and their "it" variants) are the explicit merge go-ahead for that
+    change's PR/MR. It is recorded in that PR's tend state file and honoured
+    only from there, so it survives a loop's fresh turn and never carries to
+    another PR; a loop pass that ends Ready then merges unattended. "Merge it"
+    is a go-ahead only for an already-open PR with no local work outside it:
+    one readiness read, then merge, or report what isn't ready. With no PR it
+    asks rather than escalating. The merge passes `--match-head-commit`.
+    `/pr` drafts a changelog entry before committing and stops for approval;
+    a merge go-ahead never approves it, and tend passes add no entry.
+  - **Why this approach:** the gate lives inside step 6 rather than as a new
+    step, so `/pr`'s many step cross-references stay valid. A refuter pass
+    found the straight port unsafe for `/pr`: a session-wide go-ahead merged
+    later PRs, a transcript-only go-ahead vanished on loop wake-ups, and a bare
+    "merge it" could merge a stale remote head while `gh` force-deleted the
+    local branch holding unpushed work.
+  - **Rejected:** merging the old branch as-is — `skills/ship/` no longer
+    exists on `main` after the rename. Keeping bare "merge" as a trigger — it
+    collides with local `git merge` and worktree convergence.
 - **Grok Build replaces Cursor's `agent` CLI (2026-12-13, Claude).**
   The ask: "'grok' has replaced 'agent'" — move the instructions and tooling
   to the new name.

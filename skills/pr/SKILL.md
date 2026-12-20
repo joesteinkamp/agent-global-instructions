@@ -1,6 +1,6 @@
 ---
 name: pr
-description: "Tidy and review the change, commit on a feature branch (moving off the default first if needed), push, open the PR/MR, then tend it — fix failing CI, answer review comments, clear conflicts with the base — and merge only on explicit go-ahead, then reap the merged branch and its worktree"
+description: "Tidy and review the change, commit on a feature branch (moving off the default first if needed), push, open the PR/MR, then tend it — fix failing CI, answer review comments, clear conflicts with the base — and merge only on explicit go-ahead, then reap the merged branch and its worktree. Also the handler for \"commit and merge\" (the merge go-ahead itself) and for \"merge it\" when this branch already has an open PR/MR"
 ---
 
 First gather the current state:
@@ -14,6 +14,26 @@ Ship the current work in one shot. Use any focus supplied in the user request.
 **Arguments.** Free text is the commit message / PR title. `--no-review` skips step 5.
 `--watch <n>` runs **one tend pass** (step 9) on PR/MR `<n>` and nothing else — it is what a
 tend loop re-invokes, and what you run by hand to have the open PR looked at again.
+
+**Go-ahead phrases.** What I typed decides whether step 10 stops to ask:
+- "commit and merge", "commit it and merge", "ship and merge", "ship it and merge",
+  "/pr and merge" — the request **is** the explicit merge go-ahead for **this change's PR/MR**
+  (merging into its base branch). Run every step as usual. Once step 8 has the PR/MR number,
+  record `merge-go-ahead: <phrase>, given <time>` in its tend state file (step 9) and carry it
+  forward when a hand-started pass overwrites the file; honour a go-ahead only from that
+  file — never from memory of the transcript, never from another PR's file. When the tend ends
+  **Ready**, skip the question in step 10 and go to step 11, even on an unattended loop pass:
+  that pass merging is what the go-ahead asked for. Any other end of the tend (a cap, an
+  aborted merge, a question only I can answer) still stops and reports — the go-ahead never
+  overrides a blocker.
+- "merge it" (or "merge it without squashing", which uses `--merge` in place of
+  `--squash` on GitHub and drops `--squash` on GitLab) — a go-ahead **only** when this branch already has an open PR/MR **and** there are
+  no uncommitted changes, nothing unpushed, and no open verify gate (step 0). Then run step 9's
+  *Read it* once: Ready → step 11; anything else → report what isn't ready and stop. Local work
+  not yet on the PR, or no PR at all → don't escalate: ask whether I meant "commit and merge"
+  (or a local `git merge`).
+- "/pr", "ship", "ship it" alone — not a go-ahead. Stop at step 10 and ask.
+The go-ahead covers the merge only. It does not approve a Change Log entry (see step 6).
 
 First, figure out which forge this repo lives on, from the `origin` remote URL above:
 - **github.com** (or a GitHub Enterprise host) → use the `gh` CLI; the change is a **PR**.
@@ -58,7 +78,17 @@ Steps:
      the PR body under *Review notes* so the human reviewer decides.
    - A finding you're unsure is real gets one check against the code; if it
      still might be real, it goes in *Review notes*, not silently dropped.
-6. Commit with a concise message that follows this repo's existing convention
+6. **Change Log gate.** Applies when the repo keeps a changelog (`CHANGELOG.md`, or a Change Log
+   section named in the project's AGENTS.md/CLAUDE.md) and the change touches tracked files — a
+   change that only touches gitignored files gets no entry. Draft the entry per the global rule
+   (what changed, the original ask, why this approach, what was rejected; stamped with date and
+   model), show it, and **stop for my approval** — "commit and merge" does not approve it. Skip
+   the stop only when I already approved **this change's** entry earlier in this session
+   ("changelog confirmed", "approve changelog", "ship it with the changelog entry" after its
+   draft was shown), in which case write that entry and stage it, or when I said "no changelog". Never write or
+   commit an entry I haven't approved. Tend passes (step 9) add no entry of their own.
+
+   Then commit with a concise message that follows this repo's existing convention
    (check `git log --oneline -5`). If I passed text with the request, use it as the
    message/title; otherwise generate one from the diff.
 7. Push, setting upstream if the branch has none.
@@ -152,11 +182,16 @@ Steps:
    **`--watch <n>` is one pass of this step.** If the pass ends the tend, it goes
    on to step 10 when ready, otherwise straight to step 12; if not, it reports
    the pass in a line and leaves the loop running. The merge question is only
-   ever asked after the loop is ended, so no unattended pass waits on it.
+   ever asked after the loop is ended, so no unattended pass waits on it; a pass
+   that ends Ready with a recorded `merge-go-ahead` merges instead of asking.
 10. **Stop and ask whether to merge** — nudge, don't act: hand me the
     PR/MR URL and ask "merge it?". This is a confirmation gate; never merge
-    without my explicit go-ahead in this session ("ship" alone is not it).
-11. **Only if I say merge:** GitHub `gh pr merge --squash --delete-branch`;
+    without my explicit go-ahead in this session ("ship" alone is not it). A
+    `merge-go-ahead` recorded in **this** PR/MR's tend state file (see *Go-ahead
+    phrases*) is that go-ahead: skip the question and go to step 11. A go-ahead
+    given for any other PR/MR never counts.
+11. **Only if I say merge:** GitHub `gh pr merge --squash --delete-branch --match-head-commit <the head SHA the tend last read>`
+    (gh refuses if the PR moved since);
     GitLab `glab mr merge --squash --remove-source-branch`. If the merge is
     blocked (failing checks, conflicts, branch protection), stop and report
     exactly what blocked it — do not force anything.
