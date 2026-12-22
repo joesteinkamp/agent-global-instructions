@@ -4668,6 +4668,14 @@ UMR="$(tr '\n' ' ' < "$DIR/skills/update-model-routing/SKILL.md" | tr -s ' ')"
   && printf '%s' "$UMR" | grep -qF 'including on first publication'; } \
   && ok "update-model-routing stages the catalog, validates it, publishes on approval and deletes it on rejection" \
   || bad "update-model-routing stages the catalog, validates it, publishes on approval and deletes it on rejection"
+# Reach mode maps each Vendor-by-task category to one model-pick command and keeps the fallback at tier.
+{ printf '%s' "$UMR" | grep -qF 'Each category maps to one `model-pick` command.' \
+  && printf '%s' "$UMR" | grep -qF '| hard coding & refactoring | T1 | `model-pick build --tier T1` |' \
+  && printf '%s' "$UMR" | grep -qF '| long-context analysis | T2 | `model-pick research --demand long-context` |' \
+  && printf '%s' "$UMR" | grep -qF 'The fallback is never below the category'"'"'s tier' \
+  && printf '%s' "$UMR" | grep -qF 'none in another pool at <tier> or above'; } \
+  && ok "update-model-routing maps each category to one model-pick command and never drops a fallback below its tier" \
+  || bad "update-model-routing maps each category to one model-pick command and never drops a fallback below its tier"
 
 
 # ---- model routing by kind: model-pick goldens, each mutation-tested -------------

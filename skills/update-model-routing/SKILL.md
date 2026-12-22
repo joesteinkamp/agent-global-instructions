@@ -101,7 +101,7 @@ account only.
    by model family to parallel subagents, **unnamed**, since this step waits on
    what they return and a named subagent becomes a teammate (which reports
    idle, not output) wherever agent teams are enabled.
-7. **Vendor by task, with evidence that's current** (reach mode: write each category's primary and fallback from `model-pick <kind>` on this machine instead of new research)**.** For each of the seven
+7. **Vendor by task, with evidence that's current** (reach mode: write each category's primary and fallback from the `model-pick` command the table below gives it, on this machine, instead of new research)**.** For each of the seven
    categories (hard coding & refactoring, code review & refutation, deep
    research & synthesis, planning & architecture, UI/frontend, quick mechanical
    edits & cheap fan-out, long-context analysis), research the latest results
@@ -109,6 +109,24 @@ account only.
    LMArena incl. WebDev, ARC-AGI, GPQA/HLE, MRCR. Same sourcing rules: where
    evidence conflicts or is thin, write "no clear winner", never a manufactured
    ranking. Note the harness when it materially moves a score.
+   **Each category maps to one `model-pick` command.** The categories predate
+   the kinds, and a kind's default tier isn't the category's: `build` defaults
+   to T2, so "hard coding" run as bare `model-pick build` lands on a T2 model.
+   Run exactly these, and copy the category's tier from the command:
+
+   | Category | Tier | Command |
+   |---|---|---|
+   | hard coding & refactoring | T1 | `model-pick build --tier T1` |
+   | code review & refutation | T1 | `model-pick review --refute <author family>`, once per family |
+   | deep research & synthesis | T2 | `model-pick research` |
+   | planning & architecture | T1 | `model-pick architecture` |
+   | UI/frontend | T1 | `model-pick frontend` |
+   | quick mechanical edits & cheap fan-out | T3 | `model-pick mechanical --fanout` |
+   | long-context analysis | T2 | `model-pick research --demand long-context` |
+
+   Where a T2 category has an obvious T1 case (contested evidence, a long
+   document that decides something), name the `--tier T1` pick beside the
+   primary rather than changing the category's tier.
 8. **Rewrite only the generated block**, in this shape, ≤ ~110 lines:
    - `## This machine`: `Last updated: <today>`, the method in one line, and
      each CLI's account notes, each opening with its plan and any lock (e.g.
@@ -122,7 +140,14 @@ account only.
      routed", not in the table.
    - `## Vendor by task`: one block per category with
      `Tier required | Primary (CLI + model + effort) | Fallback (different pool) | Evidence`.
-     The primary and fallback must both be reachable. **Pick them by the
+     The primary and fallback must both be reachable. **The fallback is never
+     below the category's tier:** take the first of `model-pick`'s fallbacks
+     that runs on a different CLI *and* sits at the category's tier or above.
+     When none does, write `none in another pool at <tier> or above` and say
+     why (which demand or ranking left only one pool), then name the next
+     same-pool model `model-pick` lists. Never drop a tier to switch pools: a
+     T3 model listed as a T2 category's fallback reads as a safe substitute
+     and isn't. **Pick them by the
      stable section's "Rank by quota before benchmark score":** within a tier,
      a paid or unknown pool goes ahead of a free one and a locked one is never
      primary, whatever the benchmarks say. Say in the evidence cell when quota,
