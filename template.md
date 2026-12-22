@@ -208,8 +208,9 @@ at one, ask.
   macOS, `/etc/claude-code/` on Linux). A pasted line then dies with "/goal
   can't run while hooks are restricted". When either is set, start a
   self-paced `/loop` carrying the same done-condition instead, say why, and end
-  it yourself once the condition holds. Codex and Cursor goals don't depend on
-  Claude Code's policy.
+  it yourself once the condition holds. If the policy files can't be read,
+  treat hooks as restricted: start the self-paced `/loop` yourself rather than
+  offering `/goal`. Codex and Cursor goals don't depend on Claude Code's policy.
 - **The gates hold inside every iteration and every goal turn.** Know what asking costs here: it ends the turn, the checker sees the condition still unmet, and another turn starts, so the goal only halts once several turns pass with no progress. Never set a goal whose only path to done runs through a gate I have to answer, and never run one headless (`claude -p "/goal …"`) when its work can reach a gate, because nobody is there to answer it. A delegate whose work is ungated by construction is the one headless goal the orchestration playbook allows.
 - **Leave a trail a fresh session can pick up.** Long runs survive restarts through files, not the transcript: commit WIP often and keep progress notes (`STATE.md`-style) current, so any session — or another tool — can resume where the run stopped.
 - **Nudge me when a lever I'm not using would have helped — once per handoff, in
