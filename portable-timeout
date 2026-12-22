@@ -13,8 +13,12 @@
 #
 # Matches GNU for the subset the harness uses: the command inherits stdin and
 # stdout/stderr, its own exit status passes through, and expiry sends TERM and
-# exits 124. Unlike GNU it then sends KILL after 10s, because a starved agent
-# CLI that ignores TERM is exactly the case this bounds. No options (-k, -s,
+# exits 124. Like GNU, the signal goes to the command's whole process group, so
+# a wrapper script's children die with it: signalling only the direct child
+# left `sh -c 'sleep 30'`'s sleep holding the caller's pipe open for the full
+# 30s after a "timeout" of 2 (observed 2026-12-21). Unlike GNU it then sends
+# KILL after 10s, because a starved agent CLI that ignores TERM is exactly the
+# case this bounds. No options (-k, -s,
 # --foreground): pass one and it exits 125, like GNU on a usage error.
 use strict;
 use warnings;
@@ -31,14 +35,22 @@ my $secs = $1 * $mult{$2};
 my $pid = fork();
 die "timeout: fork failed: $!\n" unless defined $pid;
 if ($pid == 0) {
+    # Its own process group, so expiry can signal everything it spawned.
+    setpgrp(0, 0);
     { no warnings 'exec'; exec { $ARGV[0] } @ARGV; }
     print STDERR "timeout: failed to run command '$ARGV[0]': $!\n";
     POSIX::_exit($!{ENOENT} ? 127 : 126);
 }
 
-# Forward the signals a caller uses to stop us, so the child doesn't outlive us.
+# Close the race with the child's own setpgrp, so the group exists before any
+# signal is sent to it (one of the two calls fails harmlessly).
+POSIX::setpgid($pid, $pid);
+# Signal the command's whole group; fall back to the child alone if the group
+# is already gone.
+sub sig_group { my ($sig) = @_; kill($sig, -$pid) or kill($sig, $pid); }
+# Forward the signals a caller uses to stop us, so nothing outlives us.
 for my $sig (qw(INT TERM HUP)) {
-    $SIG{$sig} = sub { kill $sig, $pid; };
+    $SIG{$sig} = sub { sig_group($sig); };
 }
 
 my $timed_out = 0;
@@ -47,8 +59,8 @@ my $timed_out = 0;
 # runs, so the wait loop below never sees the interruption.
 $SIG{ALRM} = sub {
     $timed_out = 1;
-    kill 'TERM', $pid;
-    $SIG{ALRM} = sub { kill 'KILL', $pid; };
+    sig_group('TERM');
+    $SIG{ALRM} = sub { sig_group('KILL'); };
     alarm(10);
 };
 # alarm() takes whole seconds, so round a fractional duration up. A duration

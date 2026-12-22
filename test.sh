@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Each section is a function the runner at the bottom calls by name, and several
+# define helpers that a table calls by name too, which shellcheck can't see.
+# shellcheck disable=SC2329
 # Smoke tests for the render engine in customize.sh. Runs hermetically
 # (AIGI_NO_USER_ENV=1, so your personal my-context.env is ignored) and asserts
 # the invariants that matter: no marker/placeholder leakage, section toggles
@@ -26,7 +29,7 @@ bad()  { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 # surfaces as an unreproducible example-reproducibility failure. mktemp -d is
 # given a template because a bare `mktemp -d` errors on BSD/macOS.
 TMPD="$(mktemp -d "${TMPDIR:-/tmp}/aigi_test.XXXXXX")"
-trap 'rm -rf "$TMPD"' EXIT
+trap 'rm -rf "$TMPD"; [ -n "${LT:-}" ] && rm -rf "$LT"' EXIT
 OUT="$TMPD/render.out"; ERR="$TMPD/render.err"
 EXOUT="$TMPD/example.out"; PWNED="$TMPD/pwned"
 # assert_has <desc> <needle> <<< text   |   assert_no <desc> <needle>
@@ -34,6 +37,30 @@ assert_has() { if grep -qF -- "$2" "$OUT"; then ok "$1"; else bad "$1"; fi; }
 assert_no()  { if grep -qF -- "$2" "$OUT"; then bad "$1"; else ok "$1"; fi; }
 render() { "$CUSTOMIZE" --print > "$OUT" 2>"$ERR"; }
 
+# The ledger fixture (a two-commit repo and the lt/st helpers) is shared by
+# every section that tests the ledger; whichever runs first builds it.
+ledger_fixture() {
+  [ -n "${LT:-}" ] && return 0
+  LT="$(mktemp -d "${TMPDIR:-/tmp}/aigi_ledger.XXXXXX")"
+  FX="$LT/repo"; mkdir -p "$FX/roles"
+  git -C "$FX" init -q
+  printf 'v1\n' > "$FX/roles/r.md"; git -C "$FX" add -A; git -C "$FX" -c user.name=t -c user.email=t@t commit -qm v1
+  printf 'v2\n' > "$FX/roles/r.md"; git -C "$FX" -c user.name=t -c user.email=t@t commit -qam v2
+  # lt <case-name> <snippet>: run the snippet with the library loaded against the fixture.
+  lt() {
+    local h="$LT/$1"; rm -rf "$h"; mkdir -p "$h"
+    # Each case's HOME/state/repo is deliberately local to its subshell.
+    # shellcheck disable=SC2030,SC2031
+    ( export HOME="$h" AIGI_STATE_DIR="$h/state" PV_REPO="$FX"
+      # shellcheck source=lib/preserve.sh
+      . "$LEDGER_LIB"
+      eval "$2" ) >"$h/out" 2>&1
+  }
+  LEDGER_LIB="$DIR/lib/preserve.sh"
+  st() { printf '%s' "$LT/$1/state"; }
+}
+
+t_render_engine_tests() {
 echo "== render-engine tests =="
 
 # 1. A full default render leaves no unresolved markers or placeholders.
@@ -134,6 +161,9 @@ assert_no  "default render no longer tells the agent to ask for roles" 'Never as
 # else. A second difference between persona renders is a per-role render, which
 # the design-harness plan rules out (one harness for everyone).
 echo ""
+}
+
+t_persona_team_default() {
 echo "== PERSONA team default =="
 persona_line() {  # $1 = PERSONA value -> the rendered team-default line
   PERSONA="$1" "$CUSTOMIZE" --print 2>/dev/null | grep -m1 -A1 "Start from your role's lenses" | tail -n1
@@ -404,6 +434,9 @@ rm -rf "$EVF"
 
 # ---- vendored skill integrity ----------------------------------------------
 echo ""
+}
+
+t_vendored_skills_import_integrity() {
 echo "== vendored skills (import integrity) =="
 
 "$DIR/verify-skills.sh" >/dev/null 2>&1 \
@@ -446,6 +479,9 @@ assert_has "design section keeps axe-core as the automated check" 'axe-core'
 
 # ---- evals: the behaviour anchors ------------------------------------------
 echo ""
+}
+
+t_evals_instruction_regressions() {
 echo "== evals (instruction regressions) =="
 
 "$DIR/evals/run.sh" >/dev/null 2>&1 \
@@ -617,6 +653,9 @@ rm -rf "$EVD"
 
 # ---- load_env (the parser) — runs WITHOUT AIGI_NO_USER_ENV via a temp env ----
 echo ""
+}
+
+t_load_env_parser_tests() {
 echo "== load_env parser tests =="
 ENVF="$(mktemp "${TMPDIR:-/tmp}/.aigi.XXXXXX")"   # template: bare mktemp errors on BSD/macOS
 cat > "$ENVF" <<'EOF'
@@ -670,6 +709,9 @@ rm -rf "$PT"
 #      installs cleanly and then quietly behaves like a generic agent. Assert the
 #      contract in the source, where a break is cheap to find.
 echo ""
+}
+
+t_role_source_contract() {
 echo "== role source contract =="
 
 # Extend deliberately: an unknown tool name in frontmatter is silently dropped by
@@ -813,6 +855,9 @@ rm -rf "$RTMP"
 
 # ---- design-team layer: the manager role and the six design skills ---------
 echo ""
+}
+
+t_design_team_layer() {
 echo "== design-team layer =="
 [ -f "$DIR/roles/design-manager.md" ] \
   && ok "the design-manager role ships in roles/" \
@@ -897,6 +942,9 @@ unset ua_bad pair rl need kv
 #      regression like "backup_file returns 1 and set -e aborts before merge"
 #      is caught. Needs jq (the installers do too).
 echo ""
+}
+
+t_installer_smoke_tests() {
 echo "== installer smoke tests =="
 if command -v jq >/dev/null 2>&1; then
   SMOKE="$(mktemp -d)"
@@ -1533,6 +1581,15 @@ PYEOF
   fi
   rm -rf "$SMOKE"
 
+else
+  echo "  (skipped — jq not installed)"
+fi
+
+}
+
+t_installer_smoke_install_sh_pointers_and_skills() {
+echo "== installer smoke: install.sh, pointers and skills =="
+if command -v jq >/dev/null 2>&1; then
   # install.sh orchestrates every layer into a throwaway HOME — and forwards
   # --no-design to install-skills.sh (the empty-array idiom on bash 3.2), so
   # core skills land while the design group stays out.
@@ -1911,6 +1968,15 @@ PY
   [ "$par_ok" = 1 ] && ok ".claude/.cursor skills symlinks into .agents/skills (canonical tree)" \
                     || bad ".claude/.cursor skills symlinks into .agents/skills (canonical tree)"
 
+else
+  echo "  (skipped — jq not installed)"
+fi
+
+}
+
+t_installer_smoke_hook_dialects_and_tool_configs() {
+echo "== installer smoke: hook dialects and tool configs =="
+if command -v jq >/dev/null 2>&1; then
   MT="$(mktemp -d)"
   HOME="$MT" bash "$DIR/install-skills.sh" claude codex cursor antigravity >/dev/null 2>&1
   if [ -L "$MT/.codex/skills/pr" ] && [ -L "$MT/.cursor/skills/pr" ] && [ -L "$MT/.gemini/config/skills/pr" ] \
@@ -2443,6 +2509,9 @@ fi
 
 # ---- local-models layer: detection dry-run + the lm shim --------------------
 echo ""
+}
+
+t_local_models_layer_detection_lm_shim() {
 echo "== local-models layer (detection + lm shim) =="
 # Hand-registered LOCAL_MODELS lines pass through verbatim; malformed lines are
 # dropped with a warning. AIGI_NO_PROBE keeps the run hermetic (no network).
@@ -2491,6 +2560,9 @@ fi
 
 # ---- swarm backlog shim: init/add/claim/done/park/wave/status -----------------
 echo ""
+}
+
+t_swarm_backlog_shim() {
 echo "== swarm backlog shim =="
 SW="$DIR/swarm"
 # Normalize: macOS's $TMPDIR ends in "/", so a raw mktemp path holds "//" that
@@ -3065,6 +3137,9 @@ rm -rf "$SWT"; unset SWARM_RUN
 
 # ---- portable timeout shim: GNU-compatible subset + install-only-if-missing --
 echo ""
+}
+
+t_portable_timeout_shim() {
 echo "== portable timeout shim =="
 PT="$DIR/portable-timeout"
 "$PT" 1 sleep 5 >/dev/null 2>&1;          rc=$?
@@ -3076,6 +3151,12 @@ out="$(printf 'in' | "$PT" 5 cat 2>/dev/null)"
 [ "$out" = "in" ] && ok "timeout shim gives the command its stdin" || bad "timeout shim gives the command its stdin"
 "$PT" 5 aigi-no-such-cmd >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 127 ] && ok "timeout shim exits 127 for a missing command" || bad "timeout shim exits 127 for a missing command (got $rc)"
+# A wrapper's own children die with it: signalling only the direct child left a
+# grandchild holding the caller's pipe open for its full run (2s → 30s, 2026-12-21).
+t0="$(date +%s)"; out="$("$PT" 1 sh -c 'sleep 20; echo late' 2>/dev/null)"; rc=$?; t1="$(date +%s)"
+{ [ "$rc" -eq 124 ] && [ $((t1 - t0)) -lt 8 ] && [ -z "$out" ]; } \
+  && ok "timeout shim kills the command's whole process group, not just the wrapper ($((t1 - t0))s)" \
+  || bad "timeout shim kills the command's whole process group (rc $rc, $((t1 - t0))s, out '$out')"
 "$PT" -k 5 true >/dev/null 2>&1;          rc=$?
 [ "$rc" -eq 125 ] && ok "timeout shim rejects options it doesn't implement (125)" \
                   || bad "timeout shim rejects options it doesn't implement (got $rc)"
@@ -3127,6 +3208,9 @@ rm -rf "$PTH"
 # Fixtures are seconds old, so the tests that expect a removal waive the cooling
 # window explicitly with WORKTREE_REAP_MIN_AGE=0; one test asserts the window.
 echo ""
+}
+
+t_worktree_reaper_proof_of_merge_safety_model() {
 echo "== worktree reaper (proof-of-merge safety model) =="
 WRS="$DIR/hooks/worktree-reap.sh"
 if command -v git >/dev/null 2>&1; then
@@ -3464,6 +3548,9 @@ fi
 # again as project instructions. write_project now targets $PWD and refuses the
 # harness checkout, and the project files are committed instead.
 echo ""
+}
+
+t_project_mode() {
 echo "== project mode =="
 
 PROJ="$TMPD/a-project"; mkdir -p "$PROJ"
@@ -3514,24 +3601,11 @@ fi
 # edit", which a plain `cmp new dest` can't. Each case runs in a subshell with
 # its own HOME, state dir, and a fixture git repo whose history holds v1 and v2
 # of one file, so SHIPPED is testable without depending on this checkout's depth.
-echo "== install ledger =="
-LT="$(mktemp -d "${TMPDIR:-/tmp}/aigi_ledger.XXXXXX")"
-FX="$LT/repo"; mkdir -p "$FX/roles"
-git -C "$FX" init -q
-printf 'v1\n' > "$FX/roles/r.md"; git -C "$FX" add -A; git -C "$FX" -c user.name=t -c user.email=t@t commit -qm v1
-printf 'v2\n' > "$FX/roles/r.md"; git -C "$FX" -c user.name=t -c user.email=t@t commit -qam v2
-# lt <case-name> <snippet>: run the snippet with the library loaded against the fixture.
-lt() {
-  local h="$LT/$1"; rm -rf "$h"; mkdir -p "$h"
-  # Each case's HOME/state/repo is deliberately local to its subshell.
-  # shellcheck disable=SC2030,SC2031
-  ( export HOME="$h" AIGI_STATE_DIR="$h/state" PV_REPO="$FX"
-    # shellcheck source=lib/preserve.sh
-    . "$LEDGER_LIB"
-    eval "$2" ) >"$h/out" 2>&1
 }
-LEDGER_LIB="$DIR/lib/preserve.sh"
-st() { printf '%s' "$LT/$1/state"; }
+
+t_install_ledger() {
+ledger_fixture
+echo "== install ledger =="
 
 lt created 'pv_write role "$PV_REPO/roles/r.md" "$HOME/d.md" roles/r.md; echo "A=$PV_ACTION"'
 { grep -q 'A=created' "$LT/created/out" && [ "$(cut -f2 "$(st created)/manifest.tsv")" = "$LT/created/d.md" ] \
@@ -3622,6 +3696,11 @@ grep -q 'A=created' "$LT/noowner/out" \
   && ok "ledger: a lock left with no owner (killed mid-acquire) is reclaimed" \
   || bad "ledger: a lock left with no owner (killed mid-acquire) is reclaimed"
 
+}
+
+t_install_ledger_lock_races() {
+ledger_fixture
+echo "== install ledger: lock races =="
 # The takeover race: two writers start against one stale lock. Each logs when
 # it holds the lock and when it lets go; held periods must never overlap.
 race_ok=1
@@ -3691,6 +3770,11 @@ lt ports 'export PV_REPO="'"$PFX"'"; printf "p1\n" > "$HOME/old.toml"; printf "h
   && ok "ledger: a stale role port is recognized from re-rendered history; an edited one isn't" \
   || bad "ledger: a stale role port is recognized from re-rendered history; an edited one isn't"
 
+}
+
+t_install_ledger_real_writers() {
+ledger_fixture
+echo "== install ledger: real writers =="
 # Real writers, end to end, in a throwaway HOME. Roles used to be overwritten
 # with no backup at all (install-roles.sh); now the edit survives in preserved/.
 RH="$LT/roles-home"; mkdir -p "$RH"
@@ -3806,6 +3890,10 @@ HOME="$SH" bash "$DIR/install-hooks.sh" claude >/dev/null 2>&1
 # Pins, [k] that sticks, the attended resolve pass, the append-merge and its
 # canonical part, --plan/--resolve, last-run.json, ~/AGENTS.md's own rungs and
 # routing, the AI check's advice, and the uninstall side (PLAN §18).
+}
+
+t_install_ledger_phases_2_3() {
+ledger_fixture
 echo "== install ledger, phases 2–3 =="
 
 lt pin 'pv_write role "$PV_REPO/roles/r.md" "$HOME/d.md" roles/r.md; printf "mine\n" > "$HOME/d.md"; pv_do_pin "$HOME/d.md" 2>/dev/null; pv_write role "$PV_REPO/roles/r.md" "$HOME/d.md" roles/r.md; echo "A=$PV_ACTION V=$PV_VERDICT"'
@@ -3958,6 +4046,11 @@ lt renderwt 'export PV_REPO="'"$LT/render-wt"'" DIR="'"$LT/render-wt"'" PV_LAYER
   && ok "ledger: routed lines a worktree's render can't see leave ~/AGENTS.md alone, and say why" \
   || bad "ledger: routed lines a worktree's render can't see leave ~/AGENTS.md alone, and say why"
 
+}
+
+t_install_ledger_phases_2_3_end_to_end_and_regressions() {
+ledger_fixture
+echo "== install ledger, phases 2–3: end to end and regressions =="
 # End to end, through install.sh: a second run changes nothing, --plan writes
 # nothing, last-run.json is valid, and --resolve --append brings a replaced
 # edit back.
@@ -4213,6 +4306,11 @@ HOME="$FHA" bash "$DIR/uninstall.sh" antigravity >/dev/null 2>&1
   && ok "uninstall antigravity: only the aigi-* hooks leave; the foreign named hook remains as written" \
   || bad "uninstall antigravity: only the aigi-* hooks leave; the foreign named hook remains as written"
 
+}
+
+t_install_ledger_phases_2_3_skill_name_conflicts() {
+ledger_fixture
+echo "== install ledger, phases 2–3: skill-name conflicts =="
 # ---- a skill name something else already holds ----------------------------------
 # A real directory or a foreign symlink at a skill's name is the user's. It is
 # reported as a conflict (its own line, and again in the closing summary), never
@@ -4287,6 +4385,11 @@ HOME="$SCC" bash "$DIR/install-skills.sh" --no-design claude > "$SCC/out" 2>&1
   && ok "install-skills: a clean install reports no conflicts" \
   || bad "install-skills: a clean install reports no conflicts"
 
+}
+
+t_model_catalog_contract_pools_and_skill_pins() {
+ledger_fixture
+echo "== model catalog contract, pools and skill pins =="
 # ---- the published model catalog (contracts/) -----------------------------------
 # contracts/ holds a format other tools may read, so it holds the schema, its
 # validator, an optional README and fictional fixtures — nothing else, and
@@ -4668,6 +4771,9 @@ UMR="$(tr '\n' ' ' < "$DIR/skills/update-model-routing/SKILL.md" | tr -s ' ')"
 # golden runs against the real model-pick, then against a copy with that golden's
 # guard removed, and the copy must fail it: a golden that still passes with its
 # guard gone tests nothing. G1–G20 come from the model-kinds plan (#102), G21–G29 from its verify pass.
+}
+
+t_model_routing_by_kind_model_pick_goldens() {
 echo "== model routing by kind (model-pick goldens) =="
 MP="$DIR/model-pick"
 RT="$(mktemp -d "${TMPDIR:-/tmp}/aigi_route.XXXXXX")"
@@ -4901,6 +5007,9 @@ printf '#!/bin/sh\necho "Logged in using ChatGPT"\n' > "$RT/bin/codex"
 mh "$MH" --refresh --quiet; hk="$(echo '{}' | mh env HOOK_PLATFORM=claude "$MH")"
 [ -z "$hk" ] && ok "model-health hook is silent when every CLI is healthy" || bad "model-health hook is silent when healthy ($hk)"
 printf '#!/bin/sh\nsleep 30\n' > "$RT/bin/claude"
+# This repo's timeout, not whichever one the machine has: an installed copy of an
+# older shim made this case wait out the stub's full 30s.
+ln -sf "$DIR/portable-timeout" "$RT/bin/timeout"
 t0="$(date +%s)"; mh env AIGI_PROBE_TIMEOUT=2 "$MH" --refresh --quiet; t1="$(date +%s)"
 [ $((t1 - t0)) -lt 15 ] && jq -e '.clis.claude.status == "unknown"' "$RT/hh/model-health.json" >/dev/null 2>&1 \
   && ok "model-health bounds a hanging CLI and records it unknown, not logged out ($((t1 - t0))s)" \
@@ -4933,9 +5042,217 @@ OPENAI_API_KEY=sk-not-a-real-value mh "$MH" --refresh --quiet
   && ok "model-health records an API key's presence, never its value" || bad "model-health records an API key's presence, never its value"
 rm -rf "$RT"
 
-rm -rf "$LT"
+}
 
-echo ""
-echo "$pass passed, $fail failed"
-rm -f "$OUT" "$ERR"
-[ "$fail" -eq 0 ]
+# ---- runner ------------------------------------------------------------------
+# Every section above is one function; this list is the order they run in.
+T_IDS=(
+  t_render_engine_tests
+  t_persona_team_default
+  t_vendored_skills_import_integrity
+  t_evals_instruction_regressions
+  t_load_env_parser_tests
+  t_role_source_contract
+  t_design_team_layer
+  t_installer_smoke_tests
+  t_installer_smoke_install_sh_pointers_and_skills
+  t_installer_smoke_hook_dialects_and_tool_configs
+  t_local_models_layer_detection_lm_shim
+  t_swarm_backlog_shim
+  t_portable_timeout_shim
+  t_worktree_reaper_proof_of_merge_safety_model
+  t_project_mode
+  t_install_ledger
+  t_install_ledger_lock_races
+  t_install_ledger_real_writers
+  t_install_ledger_phases_2_3
+  t_install_ledger_phases_2_3_end_to_end_and_regressions
+  t_install_ledger_phases_2_3_skill_name_conflicts
+  t_model_catalog_contract_pools_and_skill_pins
+  t_model_routing_by_kind_model_pick_goldens
+)
+T_TITLES=(
+  "render-engine tests"
+  "PERSONA team default"
+  "vendored skills (import integrity)"
+  "evals (instruction regressions)"
+  "load_env parser tests"
+  "role source contract"
+  "design-team layer"
+  "installer smoke tests"
+  "installer smoke: install.sh, pointers and skills"
+  "installer smoke: hook dialects and tool configs"
+  "local-models layer (detection + lm shim)"
+  "swarm backlog shim"
+  "portable timeout shim"
+  "worktree reaper (proof-of-merge safety model)"
+  "project mode"
+  "install ledger"
+  "install ledger: lock races"
+  "install ledger: real writers"
+  "install ledger, phases 2–3"
+  "install ledger, phases 2–3: end to end and regressions"
+  "install ledger, phases 2–3: skill-name conflicts"
+  "model catalog contract, pools and skill pins"
+  "model routing by kind (model-pick goldens)"
+)
+
+run_usage() {
+  cat >&2 <<'USAGE'
+usage: ./test.sh [--list] [--only <section>[,<section>…]] [--changed [<base>]] [-j <n>]
+
+  (no flags)        every section, one after another (what CI runs)
+  --list            print each section's id and title, run nothing
+  --only <s,…>      just these sections: an exact id, or a word in an id or title
+  --changed [base]  just the sections the diff against <base> (default: origin/main)
+                    can affect, plus uncommitted and untracked files; a change the
+                    runner can't place runs everything
+  -j, --jobs <n>    run sections as <n> parallel processes (output stays in order)
+USAGE
+  exit 2
+}
+
+# run_pick <token>: the ids a --only token names (exact id first, then a word match).
+run_pick() {
+  local tok="$1" i hit=""
+  for i in "${!T_IDS[@]}"; do [ "${T_IDS[$i]}" = "$tok" ] && { echo "${T_IDS[$i]}"; return 0; }; done
+  for i in "${!T_IDS[@]}"; do
+    case "$(printf '%s %s' "${T_IDS[$i]}" "${T_TITLES[$i]}" | tr '[:upper:]' '[:lower:]')" in
+      *"$(printf '%s' "$tok" | tr '[:upper:]' '[:lower:]')"*) echo "${T_IDS[$i]}"; hit=1;;
+    esac
+  done
+  [ -n "$hit" ] || { echo "test.sh: no section matches '$tok' (see --list)" >&2; return 1; }
+}
+
+# run_changed <base>: the ids a diff can affect, one per line; "ALL" when it can't tell.
+# A file counts toward a section when the section's code names it (its path, its
+# directory, or its basename). A changed line of test.sh counts toward the section it
+# sits in. A file no section names is a doc (skipped) or code (everything runs).
+run_changed() {
+  local base="$1" mb files f hit i needle line
+  mb="$(git -C "$DIR" merge-base HEAD "$base" 2>/dev/null)" || mb="$base"
+  files="$( { git -C "$DIR" diff --name-only "$mb" 2>/dev/null; git -C "$DIR" ls-files --others --exclude-standard 2>/dev/null; } | sort -u)"
+  [ -n "$files" ] || return 0
+  local pre; pre="$(awk '/^[a-z_]*\(\) \{$/ { exit } { print }' "$DIR/test.sh")"
+  printf '%s\n' "$files" | while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    if [ "$f" = test.sh ]; then
+      # Changed lines of the current file → the function each sits in.
+      git -C "$DIR" diff -U0 "$mb" -- test.sh 2>/dev/null | sed -n 's/^@@ -[0-9,]* +\([0-9]*\)\(,\([0-9]*\)\)\{0,1\} @@.*/\1 \3/p' |
+        while read -r line cnt; do
+          [ "${cnt:-1}" = 0 ] && cnt=1
+          awk -v s="$line" -v n="${cnt:-1}" '
+            /^# ---- runner/ { runner=1 }
+            !runner && /^t_[a-z0-9_]*\(\) \{$/ { cur=substr($0, 1, index($0, "(")-1) }
+            NR>=s && NR<s+n { print ((runner || cur=="") ? "ALL test.sh (prelude or runner)" : cur) }' "$DIR/test.sh"
+        done
+      git -C "$DIR" ls-files --error-unmatch test.sh >/dev/null 2>&1 || echo "ALL test.sh (untracked)"
+      continue
+    fi
+    # What the installer ships or renders from reaches most sections indirectly
+    # (through customize.sh, a $VAR path, a rendered home), so names can't place it.
+    case "$f" in
+      template.md|customize.sh|install*.sh|uninstall.sh|render-roles.sh|setup-memory-os.sh|\
+      lib/*|hooks/*|roles/*|examples/*|routing/*|contracts/*|settings-permissions*|skills-*.json|\
+      lm|portable-timeout|.github/*) echo "ALL $f (installer input)"; continue;;
+    esac
+    # Named in the prelude (helpers every section uses) → everything.
+    if printf '%s' "$pre" | grep -qF -- "$f"; then
+      echo "ALL $f (named in test.sh's prelude)"; continue
+    fi
+    hit=""
+    for i in "${!T_IDS[@]}"; do
+      for needle in "$f" "${f%/*}/" "$(basename "$f")"; do
+        case "$needle" in "$f/"|/) continue;; esac
+        if declare -f "${T_IDS[$i]}" | grep -qF -- "$needle"; then echo "${T_IDS[$i]}"; hit=1; break; fi
+      done
+    done
+    [ -n "$hit" ] && continue
+    case "$f" in
+      README*|CHANGELOG.md|LICENSE|PLAN-*.md|docs/*|audits/*|*.png|*.jpg) ;;   # prose nothing tests
+      *) echo "ALL $f (no section names it)";;
+    esac
+  done | awk '!seen[$0]++'
+}
+
+run_serial() {   # run the named sections in this process, then summarise
+  local s
+  for s in "$@"; do "$s"; done
+  echo ""
+  echo "$pass passed, $fail failed"
+  rm -f "$OUT" "$ERR"
+  [ "$fail" -eq 0 ]
+}
+
+run_parallel() {   # <jobs> <ids…>: one child per section, output in order
+  local jobs="$1"; shift
+  local pd="$TMPD/par" s tp=0 tf=0 line
+  mkdir -p "$pd"
+  printf '%s\n' "$@" | xargs -P "$jobs" -I{} sh -c '"$1" "$2" --only "$3" > "$4/$3.log" 2>&1; echo $? > "$4/$3.rc"' _ "$BASH" "$DIR/test.sh" {} "$pd"
+  for s in "$@"; do
+    line="$(tail -n 1 "$pd/$s.log" 2>/dev/null)"
+    # The section's lines, minus its own blank-and-summary tail; a crash keeps its error.
+    case "$line" in *" passed, "*" failed") sed -e '$d' "$pd/$s.log" | sed -e '$d';; *) cat "$pd/$s.log";; esac
+    case "$line" in
+      *" passed, "*" failed")
+        tp=$((tp + ${line%% passed*})); line="${line#* passed, }"; tf=$((tf + ${line%% failed*}));;
+      *) tf=$((tf + 1)); printf '  FAIL %s ended without a summary (exit %s): see the output above\n' "$s" "$(cat "$pd/$s.rc" 2>/dev/null)";;
+    esac
+  done
+  echo ""
+  echo "$tp passed, $tf failed"
+  [ "$tf" -eq 0 ]
+}
+
+run_main() {
+  local only="" changed="" base="origin/main" jobs=1 list="" sel=() s tok
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --list) list=1; shift;;
+      --only) [ $# -ge 2 ] || run_usage; only="$2"; shift 2;;
+      --only=*) only="${1#--only=}"; shift;;
+      --changed) changed=1; shift; case "${1:-}" in ""|-*) ;; *) base="$1"; shift;; esac;;
+      -j|--jobs) [ $# -ge 2 ] || run_usage; jobs="$2"; shift 2;;
+      -j*) jobs="${1#-j}"; shift;;
+      -h|--help) run_usage;;
+      *) echo "test.sh: unknown argument '$1'" >&2; run_usage;;
+    esac
+  done
+  case "$jobs" in ''|*[!0-9]*) echo "test.sh: -j takes a number" >&2; exit 2;; esac
+  if [ -n "$list" ]; then
+    for s in "${!T_IDS[@]}"; do printf '%-62s %s\n' "${T_IDS[$s]}" "${T_TITLES[$s]}"; done
+    exit 0
+  fi
+  if [ -n "$only" ]; then
+    for tok in $(printf '%s' "$only" | tr ',' ' '); do
+      while IFS= read -r s; do sel+=("$s"); done < <(run_pick "$tok" || echo "__none__")
+    done
+    case " ${sel[*]} " in *" __none__ "*) exit 2;; esac
+  elif [ -n "$changed" ]; then
+    local picked; picked="$(run_changed "$base")"
+    if printf '%s\n' "$picked" | grep -q '^ALL '; then
+      echo "test.sh --changed: every section, because: $(printf '%s\n' "$picked" | sed -n 's/^ALL //p' | awk '!s[$0]++' | paste -sd ';' - | sed 's/;/; /g')" >&2
+      sel=("${T_IDS[@]}")
+    elif [ -z "$picked" ]; then
+      echo "test.sh --changed: nothing against $base that a section tests" >&2
+      echo ""; echo "0 passed, 0 failed"; exit 0
+    else
+      for s in "${T_IDS[@]}"; do printf '%s\n' "$picked" | grep -qx "$s" && sel+=("$s"); done
+      if [ "${#sel[@]}" -eq 0 ]; then
+        echo "test.sh --changed: picked nothing it knows ($(printf '%s' "$picked" | tr '\n' ' ')) → every section" >&2
+        sel=("${T_IDS[@]}")
+      else
+        echo "test.sh --changed: ${#sel[@]} of ${#T_IDS[@]} sections: ${sel[*]}" >&2
+      fi
+    fi
+  else
+    sel=("${T_IDS[@]}")
+  fi
+  if [ "$jobs" -gt 1 ] && [ "${#sel[@]}" -gt 1 ]; then
+    run_parallel "$jobs" "${sel[@]}"
+  else
+    run_serial "${sel[@]}"
+  fi
+}
+
+run_main "$@"

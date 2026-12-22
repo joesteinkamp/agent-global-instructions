@@ -40,6 +40,22 @@ shellcheck --shell=bash ./*.sh swarm model-pick hooks/*.sh evals/*.sh evals/pack
 ./verify-skills.sh # vendored skill trees haven't drifted
 ```
 
+**Locally, run what your change can affect; CI runs the whole suite.** A full
+serial `./test.sh` is about ten minutes, almost all of it real installs into
+throwaway homes. Before pushing:
+
+```sh
+./test.sh --changed -j 8   # only the sections the diff against origin/main can reach
+./evals/run.sh             # seconds; always
+```
+
+`--changed` runs everything when it sees a change it can't place (a script no
+section names, or test.sh's prelude), so it errs toward more, never less.
+`./test.sh --list` names the sections; `--only <id or word>` runs a few. A
+prose-only change to a skill, playbook or doc needs `./evals/run.sh` and
+whatever `--changed` picks, not a full serial run: CI repeats it on Linux and
+macOS for every PR anyway.
+
 Not in CI (it needs Chromium): after touching `evals/task-eval.sh` or
 `evals/packs/design/`, run `./evals/packs/design/goldens/run.sh` (gates only)
 and, when the grader or its prompt changed, `--live`, which spends grader quota.
