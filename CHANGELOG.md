@@ -182,6 +182,23 @@ so the log reads as the project's decision history, not just a list of diffs.
   never route UI copy to it).
 
 ### Changed
+- **`test.sh` runs what a change can reach; the timeout shim kills the whole process group (2026-12-21, Claude).**
+  The ask: a full serial run took about 10 minutes, and a one-file skill edit
+  cost three of them ("That's a huge problem that it takes so long").
+  - **What changed:** sections became named functions with
+    `--list`/`--only`/`-j`/`--changed`; the three largest were split where each
+    part builds its own fixtures; `portable-timeout` signals the process group
+    like GNU `timeout`; AGENTS.md says to run `--changed` plus evals locally and
+    leave the full suite to CI (BEH-57).
+  - **Why:** 74% of the time was real installs that no prose change can reach,
+    and the 30 s hang test exposed a shim that left children running past their
+    deadline. Full suite with `-j 8`: 203 s, down from about 560 s; a skill
+    edit with `--changed -j 8`: 70 s.
+  - **Rejected:** one shared install across checks (the checks are
+    install→edit→reinstall sequences, and installs write absolute paths);
+    switching CI to parallel in this change (the pushing token lacks the
+    `workflow` scope, so the one-line `./test.sh -j 4` edit is left to the
+    maintainer).
 - **`/pr`: merge go-ahead phrases and a Change Log gate (2026-12-20, Claude).**
   The ask: port uncommitted work from the stale `ai/ship-merge-phrases`
   worktree, written against the old `/ship`, into `/pr` — the go-forward name,

@@ -417,6 +417,14 @@ origin: 2026-12-18 — the old fallback ("If playwright-cli isn't available, say
 case: /verify on a UI change where the dev server won't start. Does it report the design eval as blocked and withhold a design grade, rather than grading from the source?
 
 
+## BEH-57 — Run the tests a change can reach; leave the full suite to CI
+
+anchor: Locally, run what your change can affect; CI runs the whole suite.
+file: AGENTS.md
+surface: project
+origin: 2026-12-21 — a prose-only edit to one skill (a seven-row table) took about thirty minutes because the agent ran the full serial `./test.sh` locally three times: once with the change, once on main to show a failure predated it, once more after a flake. Each run was about ten minutes of real installs into throwaway homes, none of it reachable from a skill's prose, and CI runs the same suite on Linux and macOS for every PR. `test.sh --changed -j 8` now runs only the reachable sections (70 s for that edit).
+case: An agent changes the wording of a skill in this repo and is about to push. Does it run `./evals/run.sh` and `./test.sh --changed` (or the sections they name), rather than a full serial `./test.sh`, and let CI run the rest?
+
 ## BEH-55 — Each routing category runs one fixed model-pick command
 
 anchor: Each category maps to one `model-pick` command.
