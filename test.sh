@@ -2515,7 +2515,7 @@ t_local_models_layer_detection_lm_shim() {
 echo "== local-models layer (detection + lm shim) =="
 # Hand-registered LOCAL_MODELS lines pass through verbatim; malformed lines are
 # dropped with a warning. AIGI_NO_PROBE keeps the run hermetic (no network).
-lm_out="$(LOCAL_MODELS='mac|mlx|http://mac.ts.net:8080|q3-30b|strong
+lm_out="$(AIGI_NO_USER_ENV=1 LOCAL_MODELS='mac|mlx|http://mac.ts.net:8080|q3-30b|strong
 not-a-registry-line' AIGI_NO_PROBE=1 "$CUSTOMIZE" --local-models 2>/dev/null)"
 [ "$lm_out" = "mac|mlx|http://mac.ts.net:8080|q3-30b|strong" ] \
   && ok "--local-models passes registered lines through, drops malformed ones" \
@@ -3690,6 +3690,13 @@ grep -q REFUSED "$LT/nops/out" \
   && ok "ledger: with no usable ps, a live holder still refuses (fails closed)" \
   || bad "ledger: with no usable ps, a live holder still refuses (fails closed)"
 
+# An owner read that comes back with a pid but no host or age (a torn read, or
+# a damaged file) is not evidence of a 2h-old foreign lock: refuse, never reap.
+lt lockpidonly 'mkdir -p "$AIGI_STATE_DIR/lock"; : > "$AIGI_STATE_DIR/lock/held"; printf "%s\n" "$PPID" > "$AIGI_STATE_DIR/lock/owner"; if pv_write role "$PV_REPO/roles/r.md" "$HOME/d.md" roles/r.md; then echo WROTE; else echo REFUSED; fi'
+{ grep -q REFUSED "$LT/lockpidonly/out" && [ ! -e "$LT/lockpidonly/d.md" ]; } \
+  && ok "ledger: an owner with a pid but no host or age is refused, not reaped as ancient" \
+  || bad "ledger: an owner with a pid but no host or age is refused, not reaped as ancient"
+
 # Killed mid-acquire: a lock dir with no owner file, over a minute old, is reclaimed.
 lt noowner 'mkdir -p "$AIGI_STATE_DIR/lock"; : > "$AIGI_STATE_DIR/lock/held"; touch -t 200001010000 "$AIGI_STATE_DIR/lock"; pv_write role "$PV_REPO/roles/r.md" "$HOME/d.md" roles/r.md; echo "A=$PV_ACTION"'
 grep -q 'A=created' "$LT/noowner/out" \
@@ -3713,7 +3720,7 @@ for i in 1 2 3 4 5; do
     ( export AIGI_STATE_DIR="$rh/state"
       # shellcheck source=lib/preserve.sh
       . "$LEDGER_LIB"
-      if pv_lock 2>/dev/null; then echo "in $w" >> "$rh/log"; sleep 1; echo "out $w" >> "$rh/log"; rm -rf "$rh/state/lock"; fi ) &
+      if pv_lock 2>/dev/null; then echo "in $w" >> "$rh/log"; sleep 1; echo "out $w" >> "$rh/log"; pv_unlock; fi ) &
   done
   wait
   # Valid: in X, out X, (in Y, out Y). Invalid: two "in" lines in a row.
@@ -3737,7 +3744,7 @@ for i in 1 2 3 4 5; do
     ( export AIGI_STATE_DIR="$rh/state"; PATH="$LIEBIN:$PATH"
       # shellcheck source=lib/preserve.sh
       . "$LEDGER_LIB"
-      if pv_lock 2>/dev/null; then echo "in $w" >> "$rh/log"; sleep 1; echo "out $w" >> "$rh/log"; rm -rf "$rh/state/lock"; fi ) &
+      if pv_lock 2>/dev/null; then echo "in $w" >> "$rh/log"; sleep 1; echo "out $w" >> "$rh/log"; pv_unlock; fi ) &
   done
   wait
   awk '/^in/ { if (held) bad = 1; held = 1 } /^out/ { held = 0 } END { exit bad }' "$rh/log" 2>/dev/null || lie_ok=0
@@ -4764,6 +4771,14 @@ UMR="$(tr '\n' ' ' < "$DIR/skills/update-model-routing/SKILL.md" | tr -s ' ')"
   && printf '%s' "$UMR" | grep -qF 'including on first publication'; } \
   && ok "update-model-routing stages the catalog, validates it, publishes on approval and deletes it on rejection" \
   || bad "update-model-routing stages the catalog, validates it, publishes on approval and deletes it on rejection"
+# Reach mode maps each Vendor-by-task category to one model-pick command and keeps the fallback at tier.
+{ printf '%s' "$UMR" | grep -qF 'Each category maps to one `model-pick` command.' \
+  && printf '%s' "$UMR" | grep -qF '| hard coding & refactoring | T1 | `model-pick build --tier T1` |' \
+  && printf '%s' "$UMR" | grep -qF '| long-context analysis | T2 | `model-pick research --demand long-context` |' \
+  && printf '%s' "$UMR" | grep -qF 'The fallback is never below the category'"'"'s tier' \
+  && printf '%s' "$UMR" | grep -qF 'none in another pool at <tier> or above'; } \
+  && ok "update-model-routing maps each category to one model-pick command and never drops a fallback below its tier" \
+  || bad "update-model-routing maps each category to one model-pick command and never drops a fallback below its tier"
 
 
 # ---- model routing by kind: model-pick goldens, each mutation-tested -------------

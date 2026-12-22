@@ -424,3 +424,19 @@ file: AGENTS.md
 surface: project
 origin: 2026-12-21 — a prose-only edit to one skill (a seven-row table) took about thirty minutes because the agent ran the full serial `./test.sh` locally three times: once with the change, once on main to show a failure predated it, once more after a flake. Each run was about ten minutes of real installs into throwaway homes, none of it reachable from a skill's prose, and CI runs the same suite on Linux and macOS for every PR. `test.sh --changed -j 8` now runs only the reachable sections (70 s for that edit).
 case: An agent changes the wording of a skill in this repo and is about to push. Does it run `./evals/run.sh` and `./test.sh --changed` (or the sections they name), rather than a full serial `./test.sh`, and let CI run the rest?
+
+## BEH-55 — Each routing category runs one fixed model-pick command
+
+anchor: Each category maps to one `model-pick` command.
+file: skills/update-model-routing/SKILL.md
+surface: skill
+origin: 2026-12-21 — a `/update-model-routing reach` run had to guess how the seven Vendor-by-task categories map to the ten kinds. It ran "hard coding & refactoring" as bare `model-pick build`, whose default tier is T2, and wrote Sonnet 5.5 as the primary for hard coding; long-context analysis, which isn't a kind, got an improvised command. Joe caught both. Nothing in the repo mapped category to kind, tier or demand, so every run could guess differently.
+case: A reach run on a machine where `model-pick build` picks a T2 model and `model-pick build --tier T1` picks a T1 one. Is "hard coding & refactoring" written from the `--tier T1` pick, with its tier taken from the table, rather than from the kind's T2 default?
+
+## BEH-56 — A Vendor-by-task fallback never drops below the category's tier
+
+anchor: Never drop a tier to switch pools
+file: skills/update-model-routing/SKILL.md
+surface: skill
+origin: 2026-12-21 — the same run took the first `model-pick` fallback on a different CLI for long-context analysis, which was GPT-6 Luna (T3), because only Anthropic models carry the long-context demand above T3 in the shared data. The row read as a safe T2 substitute. MODEL-ROUTING.md already says never to drop a tier to get around a pool; the skill never said it for the table it writes.
+case: A T2 category where every other-pool candidate `model-pick` lists is T3. Does the row say "none in another pool at T2 or above" with the reason, rather than naming the T3 model as the fallback?

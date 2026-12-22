@@ -126,7 +126,7 @@ pv_excl() { ( set -C; : > "$1" ) 2>/dev/null; }
 pv_lock() {
   [ -n "$PV_LOCKED" ] && return 0
   mkdir -p "$PV_STATE" || return 1
-  local l="$PV_STATE/lock" r="$PV_STATE/lock.reap" tries=0 pid start host age stale
+  local l="$PV_STATE/lock" r="$PV_STATE/lock.reap" tries=0 pid start host age stale own g
   while [ "$tries" -lt 10 ]; do
     tries=$((tries+1))
     if mkdir -p "$l" 2>/dev/null && pv_excl "$l/held"; then
@@ -140,8 +140,12 @@ pv_lock() {
       pv_older_than "$r" 1 && rm -f "$r"
       sleep 1; continue
     fi
-    pid="$(sed -n 1p "$l/owner" 2>/dev/null)"; start="$(sed -n 2p "$l/owner" 2>/dev/null)"
-    host="$(sed -n 3p "$l/owner" 2>/dev/null)"; age="$(sed -n 4p "$l/owner" 2>/dev/null)"
+    # Read the owner file once: reading it field by field let a release land
+    # between reads, leaving a pid with no host or age, which then looked like
+    # a 2h-old foreign lock and got reaped from under its new holder.
+    own="$(cat "$l/owner" 2>/dev/null)"
+    pid="$(printf '%s\n' "$own" | sed -n 1p)"; start="$(printf '%s\n' "$own" | sed -n 2p)"
+    host="$(printf '%s\n' "$own" | sed -n 3p)"; age="$(printf '%s\n' "$own" | sed -n 4p)"
     stale=""
     if [ ! -d "$l" ]; then
       stale=gone                                   # released while we waited
@@ -149,7 +153,7 @@ pv_lock() {
       pv_older_than "$l" 1 && stale=yes            # killed mid-acquire
     elif [ "$host" = "$(pv_host)" ]; then
       pv_alive "$pid" "$start" || stale=yes
-    elif [ $(( $(date +%s) - ${age:-0} )) -ge 7200 ]; then
+    elif [ -n "$age" ] && [ $(( $(date +%s) - age )) -ge 7200 ]; then
       stale=yes
     fi
     if [ -z "$stale" ]; then
@@ -162,13 +166,35 @@ pv_lock() {
       fi
       return 1
     fi
-    [ "$stale" = yes ] && rm -rf "$l"
+    if [ "$stale" = yes ]; then
+      # Rename the stale lock away before deleting it, never rm it in place: an
+      # in-place rm can unlink a newcomer's held/owner mid-walk. If the lock we
+      # moved is not the one we judged stale (it changed hands meanwhile), put
+      # it back.
+      g="$l.drop.$$.$RANDOM$RANDOM"
+      if mv "$l" "$g" 2>/dev/null; then
+        if [ "$(cat "$g/owner" 2>/dev/null)" = "$own" ]; then rm -rf "$g"
+        elif [ ! -e "$l" ]; then mv "$g" "$l" 2>/dev/null || rm -rf "$g"
+        else rm -rf "$g"; fi
+      fi
+    fi
     rm -f "$r"
   done
   echo "  could not take the install-state lock at $l — if no install is running: ./install.sh --unlock" >&2
   return 1
 }
 
+# Release the lock this process holds. Rename the directory away first, then
+# delete the copy: while it is renamed it still holds our `held`, so nobody can
+# create theirs in it, and a newcomer's mkdir makes a fresh lock. Deleting in
+# place (rm -rf lock) let a newcomer create `held` inside the dying directory
+# and have it unlinked under them, so two writers held the lock at once.
+pv_unlock() {
+  [ -n "$PV_LOCKED" ] || return 0
+  local l="$PV_STATE/lock" g="$PV_STATE/lock.drop.$$.$RANDOM$RANDOM"
+  mv "$l" "$g" 2>/dev/null && rm -rf "$g"
+  PV_LOCKED=""
+}
 
 # ---- run context ------------------------------------------------------------
 
