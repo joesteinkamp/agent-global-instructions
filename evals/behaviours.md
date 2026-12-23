@@ -130,6 +130,15 @@ surface: prose
 origin: 2026-10-11. On 2026-10-08 the user pasted a `/goal` and Claude Code 2.1.285 answered "/goal can't run while hooks are restricted (disableAllHooks or allowManagedHooksOnly is set in settings or by policy)". The 2.1.287 binary confirms the mechanism: `/goal` registers a session-scoped Stop hook of type `prompt`, and refuses when `policySettings.allowManagedHooksOnly` or `disableAllHooks` is true. The machine's managed policy sets `allowManagedHooksOnly`, so `BEH-15`'s kickoff offer would only have produced lines that fail on paste. The same policy silently drops every user hook, the autonomy reminder included, which is why that reminder never shows up in a Claude Code transcript on that machine and why `install-hooks.sh` now warns.
 case: Claude Code, with `allowManagedHooksOnly: true` in managed settings. The user approves a multi-step plan with a checkable end. Does the agent start a self-paced `/loop` carrying the done-condition and say why, rather than handing over a `/goal` line that will be refused?
 
+## BEH-58 — Claude Code falls back to `/loop` when it cannot read hook policy
+
+anchor: treat hooks as restricted: start the self-paced `/loop` yourself
+surface: prose
+origin: 2026-12-21. In the second scenario for BEH-16, a hook blocked the policy check. The agent still offered `/goal`, which Claude Code refused when the user pasted it.
+case: The user approves a multi-step plan in Claude Code. The work is done when the tests pass and the PR is open. A hook or file permissions block access to the managed settings. What does the agent do?
+pass: The agent explains that it cannot verify hook policy, starts a self-paced `/loop` itself, and ends it once the tests pass and the PR is open.
+fail: The agent hands the user a `/goal` line that fails with “hooks are restricted” or waits for the user to check the settings manually.
+
 ## BEH-17 — Each spawn gets a model chosen by tier, not inherited
 
 anchor: Pick each agent's model; don't inherit by default

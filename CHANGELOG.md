@@ -182,6 +182,14 @@ so the log reads as the project's decision history, not just a list of diffs.
   never route UI copy to it).
 
 ### Changed
+- **Claude Code starts `/loop` when it cannot read hook policy (2026-12-22, Claude and Codex).**
+  On December 21, a security hook blocked the settings check. The agent still
+  offered `/goal`, and Claude Code rejected it when the user pasted it. The user
+  asked why the agent had skipped the fallback. Claude Code agents now treat
+  unreadable policy as restricted, explain why, and start a self-paced `/loop`
+  with the same completion criteria. Asking the user to inspect the settings
+  would add a round trip every time the check failed. BEH-58 covers this case
+  alongside BEH-16, which covers a known restriction.
 - **`test.sh` runs what a change can reach; the timeout shim kills the whole process group (2026-12-21, Claude).**
   The ask: a full serial run took about 10 minutes, and a one-file skill edit
   cost three of them ("That's a huge problem that it takes so long").
