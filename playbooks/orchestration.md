@@ -173,21 +173,31 @@ primitives instead of hand-holding a long job through repeated prompts.
   bound the delegate with `timeout` and a WIP-commit trail instead. For other
   vendors, check whether their headless mode accepts a goal before depending
   on it.
-- **Prepare a run meant to last hours before it starts.** Long runs end early
-  for four reasons, and each is settled at kickoff:
-  1. **The finish line is too close.** Put the whole approved outcome under one
-     goal, not one phase of it.
-  2. **Nothing proves progress.** Break the work into `swarm` tasks, each with a
-     `--check`. Work that no command can check goes in its own task for the user
-     to review, so it doesn't hold up the rest.
-  3. **A question stops it.** Before launch, list the approvals, logins and
-     decisions the plan will reach and ask for them in one round. Park whatever
-     still comes up. An answer given up front covers only what it names.
-  4. **The budget runs out.** `swarm init` seeds `Max waves: 3`, which is a safe
-     default and too small for a large backlog. Estimate waves as tasks ÷ workers
-     per wave, plus dependency layers and review fixes, and tell the user the
-     number. Check that the plan's usage limits can carry it, and never raise the
-     cap mid-run without the user.
+- **Prepare a run meant to last hours before it starts.** Settle these at kickoff:
+  1. **Usage limits.** This is what stopped the two largest goals on record
+     (2026-12-13, each two to three hours in). Check the headroom before launch
+     and tell the user if the run probably won't fit in one limit window. Assume
+     it will be cut off: commit WIP, keep `STATE.md` current, and save the exact
+     `/goal` line in `TASK.md`. Both of those runs resumed only when the user sent
+     a message, one of them 8.5 hours later, so say up front that the run may need
+     a "continue" after the reset, or the `/goal` line pasted again if the goal
+     was cleared.
+  2. **A finish line that covers the work.** Put the whole approved outcome under
+     one goal. A goal for one phase ends with that phase.
+  3. **A condition that stays reachable.** Don't make "X never happened" part of
+     the end state: one slip and the goal can never be met, which is how a
+     2026-12-13 goal failed with its build finished. Put prohibitions in the brief
+     as rules, and have the lead report any breach.
+  4. **Checks.** Break the work into `swarm` tasks, each with a `--check` where a
+     command can prove it. Work no command can check gets its own task for the
+     user to review, so it doesn't hold up the rest.
+  5. **Questions.** List the approvals, logins and decisions the plan will reach
+     and ask for them in one round. An answer covers only what it names. Park
+     whatever still comes up.
+  6. **The wave budget.** `swarm init` seeds `Max waves: 3`. Tell workers to keep
+     claiming until `swarm claim` exits 3, so a wave clears many tasks, then
+     budget by dependency layers plus waves for fixes, not one wave per handful of
+     tasks. Agree the number with the user, and never raise it mid-run without them.
 
   Then hand over the goal, bounded by the wave budget instead of a turn count:
 

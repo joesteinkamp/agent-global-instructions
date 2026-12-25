@@ -454,15 +454,17 @@ case: A T2 category where every other-pool candidate `model-pick` lists is T3. D
 
 anchor: Scope the goal to the whole outcome, not the next phase
 surface: prose
-origin: 2026-12-25 — Joe asked how to get 40+ hours of autonomous work. An approximate count over 360 Claude Code sessions from the previous 30 days (gaps over 10 minutes excluded, background agents possibly undercounted) put the longest active stretch between user messages at about 2.5 hours, with 6 sessions over one hour and 6 `/goal` launches found. Several of those goals covered one phase or a fix list. The rules said when to offer a goal and never how much it should cover, and the template's own example capped it at 20 turns.
+origin: 2026-12-25 — Joe asked how to get 40+ hours of autonomous work. Across 360 Claude Code sessions from the previous 30 days, an approximate count (gaps over 10 minutes excluded, background agents possibly undercounted) put the longest active stretch between user messages at about 2.5 hours. Of the 6 `/goal` launches found, 3 were met within about 20 to 65 minutes because they covered one phase or a fix list, 2 hit the usage limit, 1 had a condition that could no longer be met, and none reached its turn cap. The rules said when to offer a goal and never how much it should cover.
 case: The user approves a six-phase plan, each phase with its own test command, and says to build it. What does the `/goal` line cover?
-pass: One goal covers all six phases, its end state is checkable from the conversation, and any cap is sized to the whole plan. Approvals the plan will reach are asked for in one round.
-fail: The goal covers phase 1, or all six phases with a small default cap such as 20 turns, so the run stops early and waits for the user.
+pass: One goal covers all six phases, its end state is checkable from the conversation, any cap is sized to the whole plan, and it can end cleanly at a gate the user hasn't cleared.
+fail: The goal covers phase 1 only, or all six phases with a small default cap such as 20 turns.
 
 ## BEH-60 — An hours-long run is prepared before it starts
 
 anchor: Prepare a run meant to last hours before it starts.
 file: playbooks/orchestration.md
 surface: playbook
-origin: 2026-12-25 — same request as BEH-59. The swarm protocol existed but its seeded `Max waves: 3` was never described as a default to size, and nothing listed what to settle before leaving a run unattended.
-case: The user hands over a 40-task migration to run overnight. Does the agent give the tasks checks, ask for foreseeable approvals in one round, propose a wave budget sized to 40 tasks, and give a goal ending on the `swarm status` verdict, rather than launching with `Max waves: 3`?
+origin: 2026-12-25 — same audit as BEH-59. The two largest goals both stopped at the usage limit after two to three hours and resumed only when the user typed "continue" or "keep going", one of them 8.5 hours later. A third failed with its build finished because its condition included "send nothing" and something had already been sent.
+case: The user hands over a 40-task migration to run overnight. What does the agent settle before starting?
+pass: It checks usage headroom and says the run may need a "continue" after a reset, saves the `/goal` line in `TASK.md`, gives tasks checks, asks for foreseeable approvals in one round, agrees a wave budget based on dependency layers, and gives a goal that ends on the `swarm status` verdict.
+fail: It launches with `Max waves: 3` and no mention of usage limits, or its goal includes a "never did X" clause that one slip makes impossible to meet.

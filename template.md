@@ -202,15 +202,17 @@ at one, ask.
   place of the yes/no. Skip it for a one-turn fix — a goal on work that's
   finishing now is noise. If the long tail is optional, offer it in one line at
   handoff.
-- **Scope the goal to the whole outcome, not the next phase.** A session runs
-  only as long as its finish line is far away, so a goal covering one phase of an
-  approved plan stops there and waits for me. When I've approved the whole plan,
-  the goal covers the whole plan. If a big project arrives without checks, propose
-  the pieces that make a long run possible before starting: tasks that each have a
-  command proving them done, every decision and approval I'd be asked for along
-  the way collected into one round, and a budget sized to the backlog. Length is
-  never the target: don't pad work to run longer, and don't stretch a small task
-  into a project.
+- **Scope the goal to the whole outcome, not the next phase.** A goal covering one
+  phase of an approved plan stops there and waits for me, so when I've approved
+  the whole plan, the goal covers the whole plan. It must still be able to end
+  cleanly at any gate I haven't cleared, and an approval I give up front covers
+  only what it names. Length is never the target: don't pad work to run longer,
+  and don't stretch a small task into a project.
+<!--SECTION:cross-tool-orchestration-->
+  Before a run meant to last hours, follow "Prepare a run meant to last hours" in
+  `~/.ai/orchestration.md`: it covers usage limits, checks, up-front questions and
+  the budget.
+<!--/SECTION:cross-tool-orchestration-->
 - **Check that the goal can run before you offer it.** Claude Code's `/goal`
   (a Stop hook underneath) refuses to start when policy sets
   `allowManagedHooksOnly` or `disableAllHooks` (look in `managed-settings.json`
