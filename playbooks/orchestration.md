@@ -182,8 +182,8 @@ primitives instead of hand-holding a long job through repeated prompts.
      a message, one of them 8.5 hours later, so say up front that the run may need
      a "continue" after the reset, or the `/goal` line pasted again if the goal
      was cleared. On resume, run `swarm asks` first, then
-     `swarm release` each claimed task whose worker is gone, but never a parked
-     one: release deletes its question.
+     `swarm release` each claimed task whose worker is gone, but never one
+     still waiting on an answer: release deletes its question.
   2. **A finish line that covers the work.** Put the whole approved outcome under
      one goal. A goal for one phase ends with that phase.
   3. **A condition that stays reachable.** Don't make "X never happened" part of
@@ -195,6 +195,11 @@ primitives instead of hand-holding a long job through repeated prompts.
      command can prove it. Work no command can check gets its own task: the worker
      prepares it, then runs `swarm park` with the review question, and only the
      user's answer completes it. `swarm done` would accept it unreviewed.
+     Once the user answers, and between waves so no worker can claim it first, the
+     lead writes the answer into the task file and runs `swarm release <id>`. If
+     approved, the lead claims that id, moves the approved
+     `results/<id>.md.released-*` back to `results/<id>.md`, and runs `swarm done`.
+     If changes are wanted, a worker redoes it and parks it for review again.
   5. **Questions and prompts.** List the approvals, logins and decisions the plan
      will reach and ask for them in one round. An answer covers only what it names.
      Park whatever still comes up. Confirm `swarm done` can run unattended:
@@ -204,8 +209,8 @@ primitives instead of hand-holding a long job through repeated prompts.
      failure, so one wave clears many tasks. If the brief sets a pool or token cap,
      also give each worker a task limit per wave, because the lead checks spend
      only between waves. Estimate dependency layers, plus waves for fixes and for
-     each expected cut-off; with a task limit, use at least tasks ÷ (workers ×
-     limit). Propose that number beside the `/goal` line and start
+     each expected cut-off; with a task limit, count each layer as its tasks ÷
+     (workers × limit), rounded up. Propose that number beside the `/goal` line and start
      under the seeded 3; raise it only once the user agrees.
 
   Then hand over the goal, bounded by the wave budget, with a turn cap sized to
@@ -306,9 +311,8 @@ so the protocol doesn't depend on any host's task list.
   `→ stuck` (a dependency that can't resolve), `→ no budget` (the brief has no
   `Max waves:` line), or `→ empty`. Put it in your reply each turn. A goal's checker reads only the
   conversation and never opens `TASK.md`, so write the stop conditions into the
-  goal itself, against that verdict: "`swarm status` ends `→ done` and the
-  checks pass in integration, or it ends `→ waiting on user`, `→ budget spent`,
-  `→ stuck` or `→ no budget` and the lead has reported why." Without the second half, a run that
+  goal itself, against that verdict: the `/goal` line in "Prepare a run
+  meant to last hours" does this, and also requires the full check's latest result. Without the second half, a run that
   stops correctly reads to the checker as a run that isn't finished.
 - **`Max waves:` is the only cap the shim enforces.** A pool or token cap in the
   brief is the lead's to watch: check spend at each wave boundary and stop
