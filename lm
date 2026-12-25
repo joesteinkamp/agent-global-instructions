@@ -27,6 +27,7 @@ set -uo pipefail
 
 REG="${LM_REGISTRY:-$HOME/.ai/local-models}"
 
+if ! command -v jq >/dev/null 2>&1 && [ -f "${HOME:-}/.local/bin/jq" ] && [ -x "${HOME:-}/.local/bin/jq" ]; then PATH="${PATH:+$PATH:}$HOME/.local/bin"; fi
 for dep in curl jq; do
   command -v "$dep" >/dev/null 2>&1 || { echo "lm: needs $dep on PATH" >&2; exit 1; }
 done

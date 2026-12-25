@@ -466,5 +466,14 @@ your recovery store) unless you pass `--purge`. The `lm` shim is removed
   existing file before overwriting (keeping the 5 newest backups).
 - The hooks are a **best-effort safety net, not a security boundary** — they see
   a tool's structured input and match heuristically. See `hooks/README.md`.
-- Runs on **bash 3.2+**, so macOS' stock `/bin/bash` works. `jq` is required
-  for the hook and settings installers.
+- Runs on **bash 3.2+**, so macOS' stock `/bin/bash` works. No Homebrew is
+  required: when `jq` is missing on macOS Intel (`x86_64`, 10.12+), macOS Apple
+  Silicon (`arm64`, 13+; macOS 15+ already ships `/usr/bin/jq`), or Linux
+  `x86_64`/`arm64`, `./install.sh`, `./install-hooks.sh`, and
+  `./install-settings.sh` download the official SHA-256-verified standalone `jq`
+  binary to `~/.local/bin/jq` (asking first interactively; automatic with
+  `--yes`). Other platforms/architectures install `jq` manually (the installer
+  prints the release URL, and MacPorts instructions on macOS). All hooks and
+  CLIs automatically check `~/.local/bin/jq` even when `~/.local/bin` is not on
+  `PATH`. Set `AIGI_NO_DOWNLOAD=1` to disable auto-download and print the manual
+  `curl` command instead.

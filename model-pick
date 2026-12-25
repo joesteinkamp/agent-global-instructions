@@ -31,6 +31,7 @@ usage() {
 }
 die() { echo "model-pick: $*" >&2; exit 2; }
 
+if ! command -v jq >/dev/null 2>&1 && [ -f "${HOME:-}/.local/bin/jq" ] && [ -x "${HOME:-}/.local/bin/jq" ]; then PATH="${PATH:+$PATH:}$HOME/.local/bin"; fi
 command -v jq >/dev/null 2>&1 || die "jq is required"
 
 kind="" tier="" refute="" fanout=false json=false demands=()
@@ -68,7 +69,7 @@ if [ "${AIGI_NO_PROBE:-0}" != 1 ] && [ -x "$health_script" ]; then
   [ "$age" -ge 86400 ] && "$health_script" --refresh --quiet >/dev/null 2>&1 </dev/null
 fi
 
-readj() { if [ -f "$1" ] && jq -e . "$1" >/dev/null 2>&1; then cat "$1"; else printf '%s' "$2"; fi; }
+readj() { if [ -s "$1" ] && jq -e . "$1" >/dev/null 2>&1; then cat "$1"; else printf '%s' "$2"; fi; }
 S="$(readj "$RDIR/strengths.json" '{}')"
 O="$(readj "$RDIR/observations.json" '{"entries":[]}')"
 OL="$(readj "$RDIR/observations.local.json" '{"entries":[]}')"

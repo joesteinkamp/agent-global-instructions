@@ -31,6 +31,7 @@ if [ "${BASH_VERSINFO[0]:-0}" -lt 3 ] \
   echo "customize.sh needs bash 3.2+ (found ${BASH_VERSION:-unknown})." >&2
   exit 1
 fi
+if ! command -v jq >/dev/null 2>&1 && [ -f "${HOME:-}/.local/bin/jq" ] && [ -x "${HOME:-}/.local/bin/jq" ]; then PATH="${PATH:+$PATH:}$HOME/.local/bin"; fi
 
 # Lowercase helper — bash 3.2 (macOS' system bash) lacks the ${var,,} expansion.
 lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
@@ -899,7 +900,7 @@ write_global() {
   # seed stub, and a non-empty file being replaced is backed up first.
   if [ -f "$DIR/MODEL-ROUTING.md" ]; then
     local mr_dst="$HOME/.ai/model-routing.md" mr_tmp mr_note
-    mr_tmp="$(mktemp)"; TMPFILES+=("$mr_tmp")
+    mr_tmp="$(mktemp "${TMPDIR:-/tmp}/aigi.XXXXXX")"; TMPFILES+=("$mr_tmp")
     if [ -f "$mr_dst" ] && awk '
          /^<!-- generated:begin/ { nb++; if (!b) b = NR }
          /^<!-- generated:end/   { ne++; if (!e) e = NR }

@@ -9,6 +9,7 @@
 #
 #   ./test.sh
 set -uo pipefail
+if ! command -v jq >/dev/null 2>&1 && [ -f "${HOME:-}/.local/bin/jq" ] && [ -x "${HOME:-}/.local/bin/jq" ]; then PATH="${PATH:+$PATH:}$HOME/.local/bin"; fi
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
 CUSTOMIZE="$DIR/customize.sh"
@@ -3210,6 +3211,311 @@ rm -rf "$PTH"
 echo ""
 }
 
+t_standalone_jq_bootstrap() {
+echo "== standalone jq bootstrap =="
+local JQT REAL_JQ FIX_SHA BAD_SHA spec_out hint_out rc rc2 out
+JQT="$(mktemp -d "${TMPDIR:-/tmp}/aigi_jq_test.XXXXXX")"
+REAL_JQ="$(command -v jq)"
+if [ -z "$REAL_JQ" ]; then
+  bad "jq must be available to build hermetic standalone jq fixture"
+  rm -rf "$JQT"
+  echo ""
+  return
+fi
+
+# PATH with symlinks to everything except jq.
+mkdir -p "$JQT/nojq" "$JQT/real"
+local _pdirs _d _f _n
+IFS=: read -r -a _pdirs <<< "$PATH"
+for _d in "${_pdirs[@]}"; do
+  [ -d "$_d" ] || continue
+  for _f in "$_d"/*; do
+    _n="${_f##*/}"
+    [ "$_n" = "jq" ] && continue
+    [ -x "$_f" ] && [ ! -e "$JQT/nojq/$_n" ] && ln -s "$_f" "$JQT/nojq/$_n" 2>/dev/null || true
+  done
+done
+ln -s "$REAL_JQ" "$JQT/real/jq"
+
+# Local jq fixture and broken fixture, served via file:// (zero network).
+printf '#!/bin/sh\nexec "%s" "$@"\n' "$REAL_JQ" > "$JQT/jq-fixture"
+chmod 0644 "$JQT/jq-fixture"
+printf '#!/bin/sh\nexit 1\n' > "$JQT/jq-broken"
+chmod 0644 "$JQT/jq-broken"
+
+# shellcheck source=lib/ensure-jq.sh
+. "$DIR/lib/ensure-jq.sh"
+FIX_SHA="$(aigi_jq_sha256_file "$JQT/jq-fixture")"
+BAD_SHA="$(aigi_jq_sha256_file "$JQT/jq-broken")"
+
+# 1. aigi_jq_spec matrix (offline).
+jq_spec_case() { # $1=label $2=os $3=arch $4=macos_ver $5=want_ver $6=want_asset $7=want_sha_prefix
+  local got
+  got="$(AIGI_JQ_URL="" AIGI_JQ_SHA256="" AIGI_OS="$2" AIGI_ARCH="$3" AIGI_MACOS_VER="$4" bash -c '
+    . "$1/lib/ensure-jq.sh"
+    aigi_jq_spec || exit 1
+    printf "%s|%s|%s\n" "$AIGI_JQ_SPEC_VER" "$AIGI_JQ_SPEC_ASSET" "$AIGI_JQ_SPEC_SHA256"
+  ' _ "$DIR" 2>/dev/null)" || got="FAIL"
+  case "$got" in
+    "$5|$6|$7"*) ok "aigi_jq_spec: $1";;
+    *) bad "aigi_jq_spec: $1 (got '$got', want '$5|$6|$7*')";;
+  esac
+}
+jq_spec_case "Darwin x86_64 14.5 -> jq-1.8.2" Darwin x86_64 14.5 jq-1.8.2 jq-macos-amd64 e94b266e
+jq_spec_case "Darwin x86_64 13.6 -> jq-1.7.1" Darwin x86_64 13.6 jq-1.7.1 jq-macos-amd64 4155822b
+jq_spec_case "Darwin x86_64 12.7.6 -> jq-1.6" Darwin x86_64 12.7.6 jq-1.6 jq-osx-amd64 5c0a0a3e
+jq_spec_case "Darwin x86_64 10.15.7 -> jq-1.6" Darwin x86_64 10.15.7 jq-1.6 jq-osx-amd64 5c0a0a3e
+jq_spec_case "Darwin x86_64 empty version -> jq-1.6" Darwin x86_64 "" jq-1.6 jq-osx-amd64 5c0a0a3e
+jq_spec_case "Darwin arm64 14.5 -> jq-1.8.2" Darwin arm64 14.5 jq-1.8.2 jq-macos-arm64 2d75340b
+jq_spec_case "Darwin arm64 13.4 -> jq-1.7.1" Darwin arm64 13.4 jq-1.7.1 jq-macos-arm64 0bbe619e
+jq_spec_case "Linux x86_64 -> jq-1.8.2" Linux x86_64 "" jq-1.8.2 jq-linux-amd64 b1c22172
+jq_spec_case "Linux aarch64 -> jq-1.8.2" Linux aarch64 "" jq-1.8.2 jq-linux-arm64 8b85c817
+
+if ! AIGI_JQ_URL="" AIGI_JQ_SHA256="" AIGI_OS=FreeBSD AIGI_ARCH=sparc bash -c '. "$1/lib/ensure-jq.sh"; aigi_jq_spec' _ "$DIR" >/dev/null 2>&1; then
+  ok "aigi_jq_spec rejects unsupported FreeBSD/sparc"
+else
+  bad "aigi_jq_spec rejects unsupported FreeBSD/sparc"
+fi
+
+if ! AIGI_JQ_URL="file://$JQT/jq-fixture" AIGI_JQ_SHA256="" bash -c '. "$1/lib/ensure-jq.sh"; aigi_jq_spec' _ "$DIR" >/dev/null 2>&1; then
+  ok "aigi_jq_spec refuses AIGI_JQ_URL without AIGI_JQ_SHA256"
+else
+  bad "aigi_jq_spec refuses AIGI_JQ_URL without AIGI_JQ_SHA256"
+fi
+
+# 2. SHA-256 mismatch is rejected and leaves no temp file.
+mkdir -p "$JQT/h_badsha"
+HOME="$JQT/h_badsha" PATH="$JQT/nojq" AIGI_UNATTENDED=1 \
+  AIGI_JQ_URL="file://$JQT/jq-fixture" AIGI_JQ_SHA256="0000000000000000000000000000000000000000000000000000000000000000" \
+  bash -c '. "$1/lib/ensure-jq.sh"; aigi_ensure_jq' _ "$DIR" >/dev/null 2>&1
+rc=$?
+spec_out="$(ls -A "$JQT/h_badsha/.local/bin" 2>/dev/null || true)"
+{ [ "$rc" -ne 0 ] && [ ! -e "$JQT/h_badsha/.local/bin/jq" ] && [ -z "$spec_out" ]; } \
+  && ok "aigi_ensure_jq rejects SHA-256 mismatch and leaves no temp file" \
+  || bad "aigi_ensure_jq rejects SHA-256 mismatch (rc=$rc, left='$spec_out')"
+
+# 3. Failing binary (valid SHA-256) fails --version smoke test and is not installed.
+mkdir -p "$JQT/h_broken"
+HOME="$JQT/h_broken" PATH="$JQT/nojq" AIGI_UNATTENDED=1 \
+  AIGI_JQ_URL="file://$JQT/jq-broken" AIGI_JQ_SHA256="$BAD_SHA" \
+  bash -c '. "$1/lib/ensure-jq.sh"; aigi_ensure_jq' _ "$DIR" >/dev/null 2>&1
+rc=$?
+spec_out="$(ls -A "$JQT/h_broken/.local/bin" 2>/dev/null || true)"
+{ [ "$rc" -ne 0 ] && [ ! -e "$JQT/h_broken/.local/bin/jq" ] && [ -z "$spec_out" ]; } \
+  && ok "aigi_ensure_jq rejects binary that fails --version smoke test" \
+  || bad "aigi_ensure_jq rejects binary that fails --version (rc=$rc, left='$spec_out')"
+
+# 4. Foreign non-executable file at ~/.local/bin/jq is never overwritten.
+mkdir -p "$JQT/h_nonexec/.local/bin"
+printf 'foreign\n' > "$JQT/h_nonexec/.local/bin/jq"
+chmod 0644 "$JQT/h_nonexec/.local/bin/jq"
+HOME="$JQT/h_nonexec" PATH="$JQT/nojq" AIGI_UNATTENDED=1 \
+  AIGI_JQ_URL="file://$JQT/jq-fixture" AIGI_JQ_SHA256="$FIX_SHA" \
+  bash -c '. "$1/lib/ensure-jq.sh"; aigi_ensure_jq' _ "$DIR" >/dev/null 2>&1
+rc=$?
+{ [ "$rc" -ne 0 ] && [ "$(cat "$JQT/h_nonexec/.local/bin/jq")" = "foreign" ]; } \
+  && ok "aigi_ensure_jq never overwrites a non-executable ~/.local/bin/jq" \
+  || bad "aigi_ensure_jq never overwrites a non-executable ~/.local/bin/jq (rc=$rc)"
+
+# 5. AIGI_NO_DOWNLOAD=1 prints curl instructions and never recommends brew on Darwin/x86_64.
+mkdir -p "$JQT/h_nodl"
+hint_out="$(HOME="$JQT/h_nodl" PATH="$JQT/nojq" AIGI_NO_DOWNLOAD=1 AIGI_UNATTENDED=1 \
+  AIGI_JQ_URL="" AIGI_JQ_SHA256="" AIGI_OS=Darwin AIGI_ARCH=x86_64 AIGI_MACOS_VER=13.6 \
+  bash -c '. "$1/lib/ensure-jq.sh"; aigi_ensure_jq' _ "$DIR" 2>&1)"
+rc=$?
+{ [ "$rc" -ne 0 ] && [ ! -e "$JQT/h_nodl/.local/bin/jq" ] \
+  && printf '%s' "$hint_out" | grep -qF 'curl -fsSL' \
+  && ! printf '%s' "$hint_out" | grep -qiE '(^|[^[:alnum:]])brew([^[:alnum:]]|$)'; } \
+  && ok "AIGI_NO_DOWNLOAD=1 fails cleanly with curl hint and no brew suggestion" \
+  || bad "AIGI_NO_DOWNLOAD=1 hint (rc=$rc, out='$hint_out')"
+
+# 6. Attended decline aborts before writing any files or lock.
+mkdir -p "$JQT/h_decline"
+printf 'n\n' > "$JQT/tty_n"
+HOME="$JQT/h_decline" PATH="$JQT/nojq" AIGI_UNATTENDED=0 AIGI_TTY="$JQT/tty_n" \
+  AIGI_JQ_URL="file://$JQT/jq-fixture" AIGI_JQ_SHA256="$FIX_SHA" \
+  bash "$DIR/install.sh" claude >/dev/null 2>&1
+rc=$?
+{ [ "$rc" -ne 0 ] && [ ! -e "$JQT/h_decline/.local/bin/jq" ] && [ ! -e "$JQT/h_decline/.ai/install-state/lock" ] && [ ! -e "$JQT/h_decline/.claude" ]; } \
+  && ok "attended decline leaves no jq, lock, or installed files" \
+  || bad "attended decline left state behind (rc=$rc)"
+
+# 7. Attended accept installs jq and records jq.sha256.
+mkdir -p "$JQT/h_accept"
+printf 'y\n' > "$JQT/tty_y"
+HOME="$JQT/h_accept" PATH="$JQT/nojq" AIGI_UNATTENDED=0 AIGI_TTY="$JQT/tty_y" \
+  AIGI_JQ_URL="file://$JQT/jq-fixture" AIGI_JQ_SHA256="$FIX_SHA" \
+  bash -c '. "$1/lib/ensure-jq.sh"; aigi_ensure_jq' _ "$DIR" >/dev/null 2>&1
+rc=$?
+{ [ "$rc" -eq 0 ] && [ -x "$JQT/h_accept/.local/bin/jq" ] \
+  && [ "$(cat "$JQT/h_accept/.ai/install-state/jq.sha256" 2>/dev/null)" = "$FIX_SHA" ]; } \
+  && ok "attended accept installs ~/.local/bin/jq and records jq.sha256" \
+  || bad "attended accept failed (rc=$rc)"
+
+# 8. install.sh --plan succeeds without jq and writes nothing.
+mkdir -p "$JQT/h_plan"
+HOME="$JQT/h_plan" PATH="$JQT/nojq" AIGI_NO_DOWNLOAD=1 AIGI_NO_USER_ENV=1 AIGI_NO_PROBE=1 \
+  bash "$DIR/install.sh" --plan claude >/dev/null 2>&1
+rc=$?
+{ [ "$rc" -eq 0 ] && [ ! -e "$JQT/h_plan/.local/bin/jq" ]; } \
+  && ok "install.sh --plan succeeds without jq and writes nothing" \
+  || bad "install.sh --plan without jq (rc=$rc)"
+
+# 9. Full install.sh --yes claude without jq on PATH bootstraps jq and configures Claude.
+mkdir -p "$JQT/h_full"
+HOME="$JQT/h_full" PATH="$JQT/nojq" AIGI_NO_USER_ENV=1 AIGI_NO_PROBE=1 \
+  AIGI_JQ_URL="file://$JQT/jq-fixture" AIGI_JQ_SHA256="$FIX_SHA" \
+  bash "$DIR/install.sh" --yes claude >/dev/null 2>&1
+rc=$?
+{ [ "$rc" -eq 0 ] && [ -x "$JQT/h_full/.local/bin/jq" ] \
+  && [ "$(cat "$JQT/h_full/.ai/install-state/jq.sha256" 2>/dev/null)" = "$FIX_SHA" ] \
+  && [ -f "$JQT/h_full/.claude/settings.json" ] \
+  && "$REAL_JQ" -e '(.hooks.PreToolUse | length) > 0 and (.permissions.deny | length) > 0' "$JQT/h_full/.claude/settings.json" >/dev/null 2>&1; } \
+  && ok "install.sh --yes claude bootstraps standalone jq and wires hooks + settings" \
+  || bad "install.sh --yes claude without jq failed (rc=$rc)"
+
+# 10. Installed guard-bash hook finds ~/.local/bin/jq when PATH omits ~/.local/bin.
+printf '{"tool_input":{"command":"rm -rf /"}}\n' \
+  | HOME="$JQT/h_full" PATH="$JQT/nojq" HOOK_PLATFORM=claude bash "$JQT/h_full/.claude/hooks/guard-bash.sh" >/dev/null 2>&1
+rc=$?
+[ "$rc" -eq 2 ] \
+  && ok "installed guard-bash hook blocks rm -rf / using ~/.local/bin/jq off PATH" \
+  || bad "installed guard-bash hook did not block via ~/.local/bin/jq (rc=$rc)"
+
+# 11. Partial uninstall keeps standalone jq; full uninstall removes ours; foreign jq stays.
+HOME="$JQT/h_full" PATH="$JQT/nojq" bash "$DIR/uninstall.sh" claude >/dev/null 2>&1
+rc=$?
+{ [ "$rc" -eq 0 ] && [ -x "$JQT/h_full/.local/bin/jq" ] && [ -f "$JQT/h_full/.ai/install-state/jq.sha256" ]; } \
+  && ok "partial uninstall.sh claude preserves standalone jq" \
+  || bad "partial uninstall.sh claude (rc=$rc)"
+
+HOME="$JQT/h_full" PATH="$JQT/nojq" bash "$DIR/uninstall.sh" >/dev/null 2>&1
+rc=$?
+{ [ "$rc" -eq 0 ] && [ ! -e "$JQT/h_full/.local/bin/jq" ] && [ ! -e "$JQT/h_full/.ai/install-state/jq.sha256" ]; } \
+  && ok "full uninstall.sh removes SHA-256-matched standalone jq and stamp" \
+  || bad "full uninstall.sh did not remove our standalone jq (rc=$rc)"
+
+mkdir -p "$JQT/h_for/.local/bin"
+printf '#!/bin/sh\n# foreign\nexec "%s" "$@"\n' "$REAL_JQ" > "$JQT/h_for/.local/bin/jq"
+chmod 0755 "$JQT/h_for/.local/bin/jq"
+HOME="$JQT/h_for" PATH="$JQT/nojq" bash "$DIR/uninstall.sh" >/dev/null 2>&1
+rc=$?
+{ [ "$rc" -eq 0 ] && [ -x "$JQT/h_for/.local/bin/jq" ]; } \
+  && ok "full uninstall.sh never removes a foreign ~/.local/bin/jq" \
+  || bad "full uninstall.sh removed a foreign ~/.local/bin/jq (rc=$rc)"
+
+# 12. Auto-prune removes our standalone jq only when a working jq lives in a
+# standard system directory (not symlink alias, not non-system dir, not broken).
+mkdir -p "$JQT/h_prune" "$JQT/alias" "$JQT/macports" "$JQT/empty_sys" "$JQT/broken_bin"
+ln -s "$REAL_JQ" "$JQT/macports/jq"
+printf '#!/bin/sh\nexit 1\n' > "$JQT/broken_bin/jq"
+chmod 0755 "$JQT/broken_bin/jq"
+HOME="$JQT/h_prune" PATH="$JQT/nojq" AIGI_NO_USER_ENV=1 AIGI_NO_PROBE=1 \
+  AIGI_JQ_URL="file://$JQT/jq-fixture" AIGI_JQ_SHA256="$FIX_SHA" \
+  bash "$DIR/install.sh" --yes claude >/dev/null 2>&1
+ln -sf "$JQT/h_prune/.local/bin/jq" "$JQT/alias/jq"
+
+HOME="$JQT/h_prune" PATH="$JQT/alias:$JQT/nojq" AIGI_SYSTEM_JQ_DIRS="$JQT/alias" AIGI_NO_USER_ENV=1 AIGI_NO_PROBE=1 \
+  bash "$DIR/install.sh" --yes claude >/dev/null 2>&1
+[ -x "$JQT/h_prune/.local/bin/jq" ] \
+  && ok "install.sh does not auto-prune standalone jq via a symlink alias" \
+  || bad "install.sh auto-pruned standalone jq via a symlink alias"
+
+HOME="$JQT/h_prune" PATH="$JQT/macports:$JQT/nojq" AIGI_SYSTEM_JQ_DIRS="$JQT/empty_sys" AIGI_NO_USER_ENV=1 AIGI_NO_PROBE=1 \
+  bash "$DIR/install.sh" --yes claude >/dev/null 2>&1
+[ -x "$JQT/h_prune/.local/bin/jq" ] \
+  && ok "install.sh keeps standalone jq when PATH jq is only in a non-system dir" \
+  || bad "install.sh auto-pruned standalone jq for a non-system dir"
+
+HOME="$JQT/h_prune" PATH="$JQT/broken_bin:$JQT/nojq" AIGI_SYSTEM_JQ_DIRS="$JQT/broken_bin" AIGI_NO_USER_ENV=1 AIGI_NO_PROBE=1 \
+  bash -c '. "$1/lib/ensure-jq.sh"; aigi_ensure_jq' _ "$DIR" >/dev/null 2>&1
+rc=$?
+{ [ "$rc" -ne 0 ] && [ -x "$JQT/h_prune/.local/bin/jq" ]; } \
+  && ok "aigi_ensure_jq fails loudly on broken PATH jq and keeps working standalone jq" \
+  || bad "aigi_ensure_jq did not reject broken PATH jq (rc=$rc)"
+
+out="$(HOME="$JQT/h_prune" PATH="$JQT/real:$JQT/nojq" AIGI_SYSTEM_JQ_DIRS="$JQT/real" AIGI_NO_USER_ENV=1 AIGI_NO_PROBE=1 \
+  bash "$DIR/install.sh" --yes claude 2>&1)"
+{ [ ! -e "$JQT/h_prune/.local/bin/jq" ] && [ ! -e "$JQT/h_prune/.ai/install-state/jq.sha256" ]; } \
+  && ok "install.sh auto-prunes standalone jq once a working system jq exists" \
+  || bad "install.sh did not auto-prune redundant standalone jq (out='$out')"
+
+HOME="$JQT/h_for" PATH="$JQT/real:$JQT/nojq" AIGI_SYSTEM_JQ_DIRS="$JQT/real" AIGI_NO_USER_ENV=1 AIGI_NO_PROBE=1 \
+  bash "$DIR/install.sh" --yes claude >/dev/null 2>&1
+[ -x "$JQT/h_for/.local/bin/jq" ] \
+  && ok "install.sh keeps a foreign ~/.local/bin/jq even when real jq is on PATH" \
+  || bad "install.sh pruned a foreign ~/.local/bin/jq"
+
+# 13. Directory at ~/.local/bin/jq is refused by aigi_ensure_jq and hooks fail open cleanly.
+mkdir -p "$JQT/h_dir/.local/bin/jq"
+HOME="$JQT/h_dir" PATH="$JQT/nojq" AIGI_UNATTENDED=1 \
+  AIGI_JQ_URL="file://$JQT/jq-fixture" AIGI_JQ_SHA256="$FIX_SHA" \
+  bash -c '. "$1/lib/ensure-jq.sh"; aigi_ensure_jq' _ "$DIR" >/dev/null 2>&1
+rc=$?
+{ [ "$rc" -ne 0 ] && [ -d "$JQT/h_dir/.local/bin/jq" ]; } \
+  && ok "aigi_ensure_jq refuses a directory at ~/.local/bin/jq and leaves it untouched" \
+  || bad "aigi_ensure_jq accepted a directory at ~/.local/bin/jq (rc=$rc)"
+printf '{"tool_input":{"command":"rm -rf /"}}\n' \
+  | HOME="$JQT/h_dir" PATH="$JQT/nojq" HOOK_PLATFORM=claude bash "$DIR/hooks/guard-bash.sh" >/dev/null 2>&1
+rc=$?
+[ "$rc" -eq 0 ] \
+  && ok "guard-bash ignores a directory at ~/.local/bin/jq and fails open" \
+  || bad "guard-bash did not ignore a directory at ~/.local/bin/jq (rc=$rc)"
+
+# 14. EOF at attended prompt declines download and installs nothing.
+mkdir -p "$JQT/h_eof"
+HOME="$JQT/h_eof" PATH="$JQT/nojq" AIGI_UNATTENDED=0 AIGI_TTY=/dev/null \
+  AIGI_JQ_URL="file://$JQT/jq-fixture" AIGI_JQ_SHA256="$FIX_SHA" \
+  bash -c '. "$1/lib/ensure-jq.sh"; aigi_ensure_jq' _ "$DIR" >/dev/null 2>&1
+rc=$?
+{ [ "$rc" -ne 0 ] && [ ! -e "$JQT/h_eof/.local/bin/jq" ]; } \
+  && ok "attended EOF declines standalone jq download" \
+  || bad "attended EOF did not decline standalone jq download (rc=$rc)"
+
+# 15. uninstall.sh followed by uninstall.sh --purge works without jq remaining.
+mkdir -p "$JQT/h_purge"
+printf 'purge\n' > "$JQT/tty_purge"
+HOME="$JQT/h_purge" PATH="$JQT/nojq" AIGI_NO_USER_ENV=1 AIGI_NO_PROBE=1 \
+  AIGI_JQ_URL="file://$JQT/jq-fixture" AIGI_JQ_SHA256="$FIX_SHA" \
+  bash "$DIR/install.sh" --yes claude >/dev/null 2>&1
+HOME="$JQT/h_purge" PATH="$JQT/nojq" bash "$DIR/uninstall.sh" >/dev/null 2>&1
+rc=$?
+HOME="$JQT/h_purge" PATH="$JQT/nojq" AIGI_TTY="$JQT/tty_purge" bash "$DIR/uninstall.sh" --purge >/dev/null 2>&1
+rc2=$?
+{ [ "$rc" -eq 0 ] && [ "$rc2" -eq 0 ] && [ ! -e "$JQT/h_purge/.local/bin/jq" ] && [ ! -d "$JQT/h_purge/.ai/install-state" ]; } \
+  && ok "uninstall.sh followed by uninstall.sh --purge succeeds without jq" \
+  || bad "uninstall.sh then --purge without jq failed (rc=$rc, rc2=$rc2)"
+
+# 16. Empty-input guards protect jq -e call sites from jq 1.6 exiting 0 on empty input.
+: > "$JQT/empty.json"
+if ! bash "$DIR/evals/check-verdict.sh" "$JQT/empty.json" >/dev/null 2>&1; then
+  ok "check-verdict.sh rejects a 0-byte file (jq 1.6 jq -e guard)"
+else
+  bad "check-verdict.sh accepted a 0-byte file"
+fi
+if ! bash "$DIR/contracts/check-routing.sh" "$JQT/empty.json" >/dev/null 2>&1; then
+  ok "check-routing.sh rejects a 0-byte file (jq 1.6 jq -e guard)"
+else
+  bad "check-routing.sh accepted a 0-byte file"
+fi
+printf 'old\n' > "$JQT/old.md"
+printf 'new\n' > "$JQT/new.md"
+out="$(HOME="$JQT/h_pv" AIGI_STATE_DIR="$JQT/h_pv/state" AIGI_RUN_DIR="$JQT/h_pv/run" \
+  AIGI_AI_CHECK=command AIGI_AI_CHECK_CMD='printf "not json\n"' bash -c '
+    mkdir -p "$AIGI_RUN_DIR"
+    DIR="$1"
+    . "$DIR/lib/preserve.sh"
+    pv_ai_check "$2" "$3" role
+    printf "%s\n" "$PV_AI"
+  ' _ "$DIR" "$JQT/old.md" "$JQT/new.md" 2>/dev/null || true)"
+[ "$out" = "skipped: no valid verdict" ] \
+  && ok "pv_ai_check treats malformed non-JSON output as skipped (jq 1.6 jq -e guard)" \
+  || bad "pv_ai_check malformed output (got '$out')"
+
+rm -rf "$JQT"
+echo ""
+}
+
 t_worktree_reaper_proof_of_merge_safety_model() {
 echo "== worktree reaper (proof-of-merge safety model) =="
 WRS="$DIR/hooks/worktree-reap.sh"
@@ -5075,6 +5381,7 @@ T_IDS=(
   t_local_models_layer_detection_lm_shim
   t_swarm_backlog_shim
   t_portable_timeout_shim
+  t_standalone_jq_bootstrap
   t_worktree_reaper_proof_of_merge_safety_model
   t_project_mode
   t_install_ledger
@@ -5100,6 +5407,7 @@ T_TITLES=(
   "local-models layer (detection + lm shim)"
   "swarm backlog shim"
   "portable timeout shim"
+  "standalone jq bootstrap"
   "worktree reaper (proof-of-merge safety model)"
   "project mode"
   "install ledger"

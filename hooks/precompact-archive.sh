@@ -21,6 +21,7 @@ set -u
 umask 077
 
 input="$(cat)"
+if ! command -v jq >/dev/null 2>&1 && [ -f "${HOME:-}/.local/bin/jq" ] && [ -x "${HOME:-}/.local/bin/jq" ]; then PATH="${PATH:+$PATH:}$HOME/.local/bin"; fi
 command -v jq >/dev/null 2>&1 || exit 0
 platform="${HOOK_PLATFORM:-claude}"
 ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"

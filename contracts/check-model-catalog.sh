@@ -53,12 +53,13 @@ CATALOG="${1:-}"; ROUTING="${2:-}"
 if [ -z "$CATALOG" ] || [ $# -gt 2 ]; then
   echo "usage: check-model-catalog.sh <catalog.json> [routing.md]" >&2; exit 2
 fi
+if ! command -v jq >/dev/null 2>&1 && [ -f "${HOME:-}/.local/bin/jq" ] && [ -x "${HOME:-}/.local/bin/jq" ]; then PATH="${PATH:+$PATH:}$HOME/.local/bin"; fi
 command -v jq >/dev/null 2>&1 || { echo "jq is required." >&2; exit 2; }
 [ -f "$CATALOG" ] || { echo "no such file: $CATALOG" >&2; exit 2; }
 [ -f "$SCHEMA" ] || { echo "schema not found next to this script: $SCHEMA" >&2; exit 2; }
 [ -z "$ROUTING" ] || [ -f "$ROUTING" ] || { echo "no such file: $ROUTING" >&2; exit 2; }
 
-if ! jq -e . "$CATALOG" >/dev/null 2>&1; then
+if [ ! -s "$CATALOG" ] || ! jq -e . "$CATALOG" >/dev/null 2>&1; then
   echo "error: $CATALOG is not valid JSON" >&2; exit 1
 fi
 

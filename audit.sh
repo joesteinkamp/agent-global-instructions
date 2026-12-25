@@ -9,6 +9,7 @@
 set -euo pipefail
 
 LOG="${AI_TOOL_LOG:-$HOME/.ai-logs/tool-calls.jsonl}"
+if ! command -v jq >/dev/null 2>&1 && [ -f "${HOME:-}/.local/bin/jq" ] && [ -x "${HOME:-}/.local/bin/jq" ]; then PATH="${PATH:+$PATH:}$HOME/.local/bin"; fi
 command -v jq >/dev/null 2>&1 || { echo "jq is required." >&2; exit 1; }
 
 N=50; MODE=timeline
