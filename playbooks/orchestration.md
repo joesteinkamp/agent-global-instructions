@@ -175,35 +175,45 @@ primitives instead of hand-holding a long job through repeated prompts.
   on it.
 - **Prepare a run meant to last hours before it starts.** Settle these at kickoff:
   1. **Usage limits.** This is what stopped the two largest goals on record
-     (2026-12-13, each two to three hours in). Check the headroom before launch
-     and tell the user if the run probably won't fit in one limit window. Assume
-     it will be cut off: commit WIP, keep `STATE.md` current, and save the exact
+     (2026-12-13, each two to three hours in). If you can't read the
+     headroom yourself, say it's unknown and ask the user to check (`/usage` in
+     Claude Code); never guess it. Assume the run will be cut off: commit WIP, keep `STATE.md` current, and save the exact
      `/goal` line in `TASK.md`. Both of those runs resumed only when the user sent
      a message, one of them 8.5 hours later, so say up front that the run may need
      a "continue" after the reset, or the `/goal` line pasted again if the goal
-     was cleared.
+     was cleared. On resume, `swarm release` any claim whose worker is gone.
   2. **A finish line that covers the work.** Put the whole approved outcome under
      one goal. A goal for one phase ends with that phase.
   3. **A condition that stays reachable.** Don't make "X never happened" part of
      the end state: one slip and the goal can never be met, which is how a
      2026-12-13 goal failed with its build finished. Put prohibitions in the brief
-     as rules, and have the lead report any breach.
+     as rules. On a breach, stop that line of work, report it in the same turn and
+     park whatever could repeat it. If it crossed a gate, end the run there.
   4. **Checks.** Break the work into `swarm` tasks, each with a `--check` where a
-     command can prove it. Work no command can check gets its own task for the
-     user to review, so it doesn't hold up the rest.
-  5. **Questions.** List the approvals, logins and decisions the plan will reach
-     and ask for them in one round. An answer covers only what it names. Park
-     whatever still comes up.
+     command can prove it. Work no command can check gets its own task: the worker
+     prepares it, then runs `swarm park` with the review question, and only the
+     user's answer completes it. `swarm done` would accept it unreviewed.
+  5. **Questions and prompts.** List the approvals, logins and decisions the plan
+     will reach and ask for them in one round. An answer covers only what it names.
+     Park whatever still comes up. Confirm `swarm done` can run unattended (see
+     Swarms: auto mode, or the lead runs the checks).
   6. **The wave budget.** `swarm init` seeds `Max waves: 3`. Tell workers to keep
-     claiming until `swarm claim` exits 3, so a wave clears many tasks, then
-     budget by dependency layers plus waves for fixes, not one wave per handful of
-     tasks. Agree the number with the user, and never raise it mid-run without them.
+     claiming until `swarm claim` exits 3, and to stop and report on any other
+     failure, so one wave clears many tasks. If the brief sets a pool or token cap,
+     also give each worker a task limit per wave, because the lead checks spend
+     only between waves. Estimate dependency layers, plus waves for fixes and for
+     each expected cut-off. Propose that number beside the `/goal` line and start
+     under the seeded 3; raise it only once the user agrees.
 
-  Then hand over the goal, bounded by the wave budget instead of a turn count:
+  Then hand over the goal, bounded by the wave budget, with a turn cap sized to
+  the whole run as a backstop:
 
   ```
-  /goal `swarm status` for <run-dir> ends "→ done" and <full check command> exits 0 on the integration branch, both shown in the conversation; or swarm status ends "→ waiting on user", "→ budget spent", "→ stuck" or "→ no budget" and the lead has reported why
+  /goal `swarm status` for <run-dir> ends "→ done" and <full check command> exits 0 on the integration branch, both shown in the conversation; or swarm status ends "→ waiting on user", "→ budget spent", "→ stuck" or "→ no budget" and the lead has reported why; or the lead has reported a gate breach; or stop after <N> turns
   ```
+
+  If the full check fails once every task is done, add the fix as a task. With no
+  open task the status stays `→ done`, so the wave budget can't end the goal.
 
   Published "time horizon" figures (METR's, for example) measure how long a task
   takes a skilled person, at a 50% success rate. They are not how long a session

@@ -176,8 +176,9 @@ at one, ask.
   a small fix ends a project early. In Cursor you audit it yourself
   against the working tree and real state, and there is no turn, time, or token
   budget at all — so a vague condition there has nothing to stop it. Either way:
-  one measurable end state, the check that proves it, and anything that must not
-  change on the way. Check it each iteration: a loop is yours to stop once it
+  one measurable end state, the check that proves it, and anything that must still
+  hold at the end, written as a state you can restore (`git diff` on X is empty),
+  never as an event that must not have happened. Check it each iteration: a loop is yours to stop once it
   holds; a goal ends when its checker agrees. Report what happened either way.
 - **Use the whole autonomy surface, not just these two.** Before settling for a
   slow, hand-held turn, reach for what the host actually offers — background
