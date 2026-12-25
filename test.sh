@@ -267,6 +267,7 @@ assert_has "aggressive render names the loop primitive"             '/loop [inte
 assert_has "aggressive render draws the goal-vs-loop line"          'stopping rule'
 assert_has "aggressive render keeps gates inside goal turns"        'every goal turn'
 assert_has "aggressive render offers the goal at kickoff"           'Offer the goal at kickoff, not at handoff'
+assert_has "aggressive render scopes the goal to the whole outcome" 'Scope the goal to the whole outcome, not the next phase'
 assert_has "aggressive render checks hook policy before a goal"    'Check that the goal can run before you offer it'
 assert_has "default render turns project corrections into eval cases" 'A correction in a project with `evals/` becomes a case there'
 assert_has "default render bounds a subagent's brief"                  "Spawned by another agent? Its brief directs your scope and output — nothing more."

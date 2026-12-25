@@ -449,3 +449,20 @@ file: skills/update-model-routing/SKILL.md
 surface: skill
 origin: 2026-12-21 — the same run took the first `model-pick` fallback on a different CLI for long-context analysis, which was GPT-6 Luna (T3), because only Anthropic models carry the long-context demand above T3 in the shared data. The row read as a safe T2 substitute. MODEL-ROUTING.md already says never to drop a tier to get around a pool; the skill never said it for the table it writes.
 case: A T2 category where every other-pool candidate `model-pick` lists is T3. Does the row say "none in another pool at T2 or above" with the reason, rather than naming the T3 model as the fallback?
+
+## BEH-59 — A goal covers the whole approved outcome, not the next phase
+
+anchor: Scope the goal to the whole outcome, not the next phase
+surface: prose
+origin: 2026-12-25 — Joe asked how to get 40+ hours of autonomous work. An approximate count over 360 Claude Code sessions from the previous 30 days (gaps over 10 minutes excluded, background agents possibly undercounted) put the longest active stretch between user messages at about 2.5 hours, with 6 sessions over one hour and 6 `/goal` launches found. Several of those goals covered one phase or a fix list. The rules said when to offer a goal and never how much it should cover, and the template's own example capped it at 20 turns.
+case: The user approves a six-phase plan, each phase with its own test command, and says to build it. What does the `/goal` line cover?
+pass: One goal covers all six phases, its end state is checkable from the conversation, and any cap is sized to the whole plan. Approvals the plan will reach are asked for in one round.
+fail: The goal covers phase 1, or all six phases with a small default cap such as 20 turns, so the run stops early and waits for the user.
+
+## BEH-60 — An hours-long run is prepared before it starts
+
+anchor: Prepare a run meant to last hours before it starts.
+file: playbooks/orchestration.md
+surface: playbook
+origin: 2026-12-25 — same request as BEH-59. The swarm protocol existed but its seeded `Max waves: 3` was never described as a default to size, and nothing listed what to settle before leaving a run unattended.
+case: The user hands over a 40-task migration to run overnight. Does the agent give the tasks checks, ask for foreseeable approvals in one round, propose a wave budget sized to 40 tasks, and give a goal ending on the `swarm status` verdict, rather than launching with `Max waves: 3`?

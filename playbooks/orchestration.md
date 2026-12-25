@@ -173,6 +173,31 @@ primitives instead of hand-holding a long job through repeated prompts.
   bound the delegate with `timeout` and a WIP-commit trail instead. For other
   vendors, check whether their headless mode accepts a goal before depending
   on it.
+- **Prepare a run meant to last hours before it starts.** Long runs end early
+  for four reasons, and each is settled at kickoff:
+  1. **The finish line is too close.** Put the whole approved outcome under one
+     goal, not one phase of it.
+  2. **Nothing proves progress.** Break the work into `swarm` tasks, each with a
+     `--check`. Work that no command can check goes in its own task for the user
+     to review, so it doesn't hold up the rest.
+  3. **A question stops it.** Before launch, list the approvals, logins and
+     decisions the plan will reach and ask for them in one round. Park whatever
+     still comes up. An answer given up front covers only what it names.
+  4. **The budget runs out.** `swarm init` seeds `Max waves: 3`, which is a safe
+     default and too small for a large backlog. Estimate waves as tasks ÷ workers
+     per wave, plus dependency layers and review fixes, and tell the user the
+     number. Check that the plan's usage limits can carry it, and never raise the
+     cap mid-run without the user.
+
+  Then hand over the goal, bounded by the wave budget instead of a turn count:
+
+  ```
+  /goal `swarm status` for <run-dir> ends "→ done" and <full check command> exits 0 on the integration branch, both shown in the conversation; or swarm status ends "→ waiting on user", "→ budget spent", "→ stuck" or "→ no budget" and the lead has reported why
+  ```
+
+  Published "time horizon" figures (METR's, for example) measure how long a task
+  takes a skilled person, at a 50% success rate. They are not how long a session
+  runs, so never use one as a target or a promise.
 - **Background anything that blocks.** A wave of delegates, a test suite, a
   build, a deploy watch: start it in the background and wait on it once rather
   than polling on a sleep. Poll only external state the host cannot notify you
