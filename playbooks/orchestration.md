@@ -177,11 +177,13 @@ primitives instead of hand-holding a long job through repeated prompts.
   1. **Usage limits.** This is what stopped the two largest goals on record
      (2026-12-13, each two to three hours in). If you can't read the
      headroom yourself, say it's unknown and ask the user to check (`/usage` in
-     Claude Code); never guess it. Assume the run will be cut off: commit WIP, keep `STATE.md` current, and save the exact
-     `/goal` line in `TASK.md`. Both of those runs resumed only when the user sent
+     Claude Code); never guess it. Assume the run will be cut off: commit WIP, keep
+     `STATE.md` current, and save the exact `/goal` line in `TASK.md`. Both of those runs resumed only when the user sent
      a message, one of them 8.5 hours later, so say up front that the run may need
      a "continue" after the reset, or the `/goal` line pasted again if the goal
-     was cleared. On resume, `swarm release` any claim whose worker is gone.
+     was cleared. On resume, run `swarm asks` first, then
+     `swarm release` each claimed task whose worker is gone, but never a parked
+     one: release deletes its question.
   2. **A finish line that covers the work.** Put the whole approved outcome under
      one goal. A goal for one phase ends with that phase.
   3. **A condition that stays reachable.** Don't make "X never happened" part of
@@ -195,25 +197,27 @@ primitives instead of hand-holding a long job through repeated prompts.
      user's answer completes it. `swarm done` would accept it unreviewed.
   5. **Questions and prompts.** List the approvals, logins and decisions the plan
      will reach and ask for them in one round. An answer covers only what it names.
-     Park whatever still comes up. Confirm `swarm done` can run unattended (see
-     Swarms: auto mode, or the lead runs the checks).
+     Park whatever still comes up. Confirm `swarm done` can run unattended:
+     in Claude Code that means auto mode (see Swarms).
   6. **The wave budget.** `swarm init` seeds `Max waves: 3`. Tell workers to keep
      claiming until `swarm claim` exits 3, and to stop and report on any other
      failure, so one wave clears many tasks. If the brief sets a pool or token cap,
      also give each worker a task limit per wave, because the lead checks spend
      only between waves. Estimate dependency layers, plus waves for fixes and for
-     each expected cut-off. Propose that number beside the `/goal` line and start
+     each expected cut-off; with a task limit, use at least tasks ÷ (workers ×
+     limit). Propose that number beside the `/goal` line and start
      under the seeded 3; raise it only once the user agrees.
 
   Then hand over the goal, bounded by the wave budget, with a turn cap sized to
   the whole run as a backstop:
 
   ```
-  /goal `swarm status` for <run-dir> ends "→ done" and <full check command> exits 0 on the integration branch, both shown in the conversation; or swarm status ends "→ waiting on user", "→ budget spent", "→ stuck" or "→ no budget" and the lead has reported why; or the lead has reported a gate breach; or stop after <N> turns
+  /goal `swarm status` for <run-dir> ends "→ done" and <full check command> exits 0 on the integration branch, both shown in the conversation; or swarm status ends "→ waiting on user", "→ budget spent", "→ stuck" or "→ no budget" and the lead has reported why and the full check's latest result; or the lead has reported a gate breach; or stop after <N> turns
   ```
 
-  If the full check fails once every task is done, add the fix as a task. With no
-  open task the status stays `→ done`, so the wave budget can't end the goal.
+  Run the full check once nothing is left to claim, whether tasks are done or
+  parked. If it fails for a reason other than the parked work, add the fix as a
+  task before reporting. With no open task, the wave budget can't end the goal.
 
   Published "time horizon" figures (METR's, for example) measure how long a task
   takes a skilled person, at a 50% success rate. They are not how long a session
@@ -285,8 +289,10 @@ so the protocol doesn't depend on any host's task list.
   so give it read-only tasks only.
 - **Unattended, `swarm done` needs an approver.** It stays behind a permission
   prompt because it runs the task's check. In Claude Code, run an unattended
-  swarm in auto mode, or have the lead run each check itself (as a plain shell
-  command the guard hooks can see) and call `swarm done` from the main thread.
+  swarm in auto mode. Having the lead run each check itself (as a plain shell
+  command the guard hooks can see) and call `swarm done` from the main thread
+  still prompts outside auto mode, and a worker can't claim again until its task
+  is completed, so it clears one task per wave.
 - **A wave is one round of spawning.** The lead runs `swarm wave` (it refuses
   once `Max waves:` in the brief is spent, and no task can be claimed before the
   first one), spawns workers, waits for all of
