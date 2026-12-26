@@ -8,6 +8,7 @@ set -u
 
 PLATFORM="${HOOK_PLATFORM:-claude}"
 input="$(cat)"
+if ! command -v jq >/dev/null 2>&1 && [ -f "${HOME:-}/.local/bin/jq" ] && [ -x "${HOME:-}/.local/bin/jq" ]; then PATH="${PATH:+$PATH:}$HOME/.local/bin"; fi
 command -v jq >/dev/null 2>&1 || exit 0
 
 format_one() {  # $1 = file path

@@ -24,7 +24,9 @@
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
-command -v jq >/dev/null 2>&1 || { echo "jq is required." >&2; exit 1; }
+# shellcheck source=lib/ensure-jq.sh
+. "$DIR/lib/ensure-jq.sh"
+aigi_ensure_jq || exit 1
 # shellcheck source=lib/settings-ledger.sh
 . "$DIR/lib/settings-ledger.sh"
 
@@ -156,7 +158,7 @@ install_cursor_settings() {
 # here (uninstall.sh does the same, so it subtracts the identical string).
 install_antigravity_settings() {
   echo "  antigravity:"
-  local snip; snip="$(mktemp)"; TMPFILES+=("$snip")
+  local snip; snip="$(mktemp "${TMPDIR:-/tmp}/aigi.XXXXXX")"; TMPFILES+=("$snip")
   jq --arg h "$HOME" '.permissions |= with_entries(.value |= map(gsub("@HOME@"; $h)))' \
     "$DIR/settings-permissions.antigravity.snippet.json" > "$snip" \
     || { echo "    could not prepare the antigravity snippet" >&2; return 1; }

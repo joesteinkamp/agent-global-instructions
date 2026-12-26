@@ -24,6 +24,7 @@ set -u
 
 PLATFORM="${HOOK_PLATFORM:-claude}"
 input="$(cat)"
+if ! command -v jq >/dev/null 2>&1 && [ -f "${HOME:-}/.local/bin/jq" ] && [ -x "${HOME:-}/.local/bin/jq" ]; then PATH="${PATH:+$PATH:}$HOME/.local/bin"; fi
 command -v jq >/dev/null 2>&1 || exit 0
 
 # Compatibility guard if a host invokes Stop again while handling a prior hook.
@@ -125,7 +126,7 @@ if [ -n "$ui_files" ] && { [ "$lines" -ge "$ui_min_lines" ] || [ "$read_untracke
     # verdict doesn't count), a valid contract, a grader that ran (not --gates-only), and a
     # capture of this tree (not an outside --base URL).
     case "$r" in *.json)
-      jq -e '(.verdict == "pass" or .verdict == "with-issues") and (.contractErrors // [] | length) == 0
+      [ -s "$r" ] && jq -e '(.verdict == "pass" or .verdict == "with-issues") and (.contractErrors // [] | length) == 0
              and .graderStatus != "not-run" and ((.repo.afterSource // "tree") == "tree")' "$r" >/dev/null 2>&1 || continue ;;
     esac
     if [ -z "$report" ] || [ "$r" -nt "$report" ]; then report="$r"; fi

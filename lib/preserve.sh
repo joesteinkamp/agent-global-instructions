@@ -694,7 +694,7 @@ pv_ai_check() {  # $1 = dest  $2 = new content file  $3 = class
           echo '--- NEW VERSION ---'; cat "$2"; } | "$tmo" 60 sh -c "$cmd" 2>/dev/null)" || true
   echo $(( spent + $(date +%s) - start )) > "$AIGI_RUN_DIR/ai.spent"
   out="$(printf '%s\n' "$out" | sed -n '/^[[:space:]]*{/,/}[[:space:]]*$/p')"
-  if command -v jq >/dev/null 2>&1 && printf '%s' "$out" | jq -e '(.covered | type) == "boolean"' >/dev/null 2>&1; then
+  if [ -n "$out" ] && command -v jq >/dev/null 2>&1 && printf '%s' "$out" | jq -e '(.covered | type) == "boolean"' >/dev/null 2>&1; then
     if [ "$(printf '%s' "$out" | jq -r .covered)" = true ]; then PV_AI="covered: $(printf '%s' "$out" | jq -r '.reason // ""')"
     else PV_AI="not covered: $(printf '%s' "$out" | jq -r '.reason // ""')"; fi
   else

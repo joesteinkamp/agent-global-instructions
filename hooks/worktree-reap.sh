@@ -66,6 +66,7 @@
 #   REAPABLE CURRENT MAIN LOCKED DIRTY UNMERGED LIKELY-MERGED PRUNABLE KEEP
 #   UNSTARTED COOLING
 set -u
+if ! command -v jq >/dev/null 2>&1 && [ -f "${HOME:-}/.local/bin/jq" ] && [ -x "${HOME:-}/.local/bin/jq" ]; then PATH="${PATH:+$PATH:}$HOME/.local/bin"; fi
 
 PLATFORM="${HOOK_PLATFORM:-claude}"
 KEEP_RE="${WORKTREE_REAP_KEEP_RE:-}"
@@ -304,7 +305,7 @@ forge_says_merged() {  # $1 = repo dir, $2 = branch, $3 = branch tip sha
       FORGE_BUDGET=$((FORGE_BUDGET - 1))
       out="$( cd "$repo" 2>/dev/null && "$to" "$FORGE_TIMEOUT" glab mr list --state merged \
               --source-branch "$b" --target-branch "$DEFAULT_BRANCH" -F json 2>/dev/null )"
-      printf '%s' "$out" | jq -e --arg tip "$tip" \
+      [ -n "$out" ] && printf '%s' "$out" | jq -e --arg tip "$tip" \
         'map(select((.sha // .merge_commit_sha // "") == $tip)) | length > 0' >/dev/null 2>&1 || return 1
       FORGE_TIP="$tip"; return 0
       ;;

@@ -6,6 +6,7 @@
 #   ./evals/packs/design/goldens/run.sh --live     # also grade with the cross-vendor model and
 #                                                  # check it separates good from bad (spends quota)
 set -uo pipefail
+if ! command -v jq >/dev/null 2>&1 && [ -f "${HOME:-}/.local/bin/jq" ] && [ -x "${HOME:-}/.local/bin/jq" ]; then PATH="${PATH:+$PATH:}$HOME/.local/bin"; fi
 LIVE=0; [ "${1:-}" = "--live" ] && LIVE=1
 GRADE=(--gates-only); [ "$LIVE" = 1 ] && GRADE=(--author "${TASK_EVAL_AUTHOR:-anthropic}")
 # The live grader must find the planted defects in the images, not read them off the

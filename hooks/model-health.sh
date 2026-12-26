@@ -29,6 +29,7 @@ TTL=86400
 PROBE_TIMEOUT="${AIGI_PROBE_TIMEOUT:-8}"
 PLATFORM="${HOOK_PLATFORM:-}"
 
+if ! command -v jq >/dev/null 2>&1 && [ -f "${HOME:-}/.local/bin/jq" ] && [ -x "${HOME:-}/.local/bin/jq" ]; then PATH="${PATH:+$PATH:}$HOME/.local/bin"; fi
 command -v jq >/dev/null 2>&1 || exit 0
 mkdir -p "$AI_DIR" 2>/dev/null || true
 
@@ -38,9 +39,9 @@ iso() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 write_json() { # atomic replace of the health file from stdin
   local tmp
   tmp="$(mktemp "$AI_DIR/.model-health.XXXXXX" 2>/dev/null)" || return 1
-  if cat > "$tmp" && jq -e . "$tmp" >/dev/null 2>&1; then mv -f "$tmp" "$HF"; else rm -f "$tmp"; return 1; fi
+  if cat > "$tmp" && [ -s "$tmp" ] && jq -e . "$tmp" >/dev/null 2>&1; then mv -f "$tmp" "$HF"; else rm -f "$tmp"; return 1; fi
 }
-cached() { if [ -f "$HF" ] && jq -e . "$HF" >/dev/null 2>&1; then cat "$HF"; else echo '{}'; fi; }
+cached() { if [ -s "$HF" ] && jq -e . "$HF" >/dev/null 2>&1; then cat "$HF"; else echo '{}'; fi; }
 
 tmo() { # run with a timeout, wherever timeout lives
   local t

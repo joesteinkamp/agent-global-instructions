@@ -26,6 +26,7 @@ mkdir -p "$(dirname "$LOG")" 2>/dev/null || exit 0
 chmod 700 "$(dirname "$LOG")" 2>/dev/null || true
 [ -e "$LOG" ] || : > "$LOG" 2>/dev/null || true
 chmod 600 "$LOG" 2>/dev/null || true
+if ! command -v jq >/dev/null 2>&1 && [ -f "${HOME:-}/.local/bin/jq" ] && [ -x "${HOME:-}/.local/bin/jq" ]; then PATH="${PATH:+$PATH:}$HOME/.local/bin"; fi
 command -v jq >/dev/null 2>&1 || exit 0
 
 ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"

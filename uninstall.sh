@@ -28,7 +28,8 @@
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
-command -v jq >/dev/null 2>&1 || { echo "jq is required." >&2; exit 1; }
+# shellcheck source=lib/ensure-jq.sh
+. "$DIR/lib/ensure-jq.sh"
 # shellcheck source=lib/preserve.sh
 . "$DIR/lib/preserve.sh"
 # Permission rules come off by provenance: only the ones settings.tsv says we
@@ -332,7 +333,8 @@ for a in "$@"; do
     *) echo "  unknown arg: $a (use: --project | claude codex cursor antigravity | gemini for legacy cleanup)" >&2; exit 1;;
   esac
 done
-[ ${#targets[@]} -eq 0 ] && targets=(claude codex cursor antigravity)
+ALL_TARGETS=0
+[ ${#targets[@]} -eq 0 ] && { targets=(claude codex cursor antigravity); ALL_TARGETS=1; }
 
 # --project: strip ONLY in-repo command files an older `install-commands.sh
 # --project` wrote; global hooks/permissions aren't installed per-project, so leave
@@ -356,25 +358,55 @@ if [ "$PROJECT" = 1 ]; then
   exit 0
 fi
 
+HAS_JQ=0
+if aigi_jq_find; then
+  HAS_JQ=1
+elif [ "$PURGE" = 1 ]; then
+  need_jq=0
+  if [ -f "$SL_LEDGER" ] && awk -F'\t' '$4 == "added" { found = 1; exit } END { exit !found }' "$SL_LEDGER"; then
+    need_jq=1
+  fi
+  for jf in "$HOME/.claude/settings.json" "$HOME/.codex/hooks.json" "$HOME/.cursor/hooks.json" \
+            "$HOME/.gemini/antigravity-cli/hooks.json" "$HOME/.gemini/settings.json"; do
+    [ -f "$jf" ] || continue
+    if grep -Eq "($HOOK_RE|\"aigi-)" "$jf" 2>/dev/null; then
+      need_jq=1; break
+    fi
+  done
+  if [ "$need_jq" = 1 ]; then
+    echo "jq is required to clean remaining tool configs before purging." >&2
+    aigi_jq_manual_hint
+    exit 1
+  fi
+else
+  echo "jq is required." >&2
+  aigi_jq_manual_hint
+  exit 1
+fi
+
 for t in "${targets[@]}"; do
   case "$t" in
     claude)
       remove_commands_dir "$HOME/.claude/commands"
       remove_roles_dir "$HOME/.claude/agents" md
       remove_skill_links "$HOME/.claude/skills"
-      strip_hooks "$HOME/.claude/settings.json"
-      sl_strip_perms "$HOME/.claude/settings.json" "$DIR/settings-permissions.snippet.json"
-      lp="${AIGI_LOCAL_PERMS:-$DIR/settings-permissions.local.json}"
-      [ -f "$lp" ] && sl_strip_perms "$HOME/.claude/settings.json" "$lp"
-      disable_agent_teams "$HOME/.claude/settings.json"
-      unseed_advisor_model "$HOME/.claude/settings.json"
+      if [ "$HAS_JQ" = 1 ]; then
+        strip_hooks "$HOME/.claude/settings.json"
+        sl_strip_perms "$HOME/.claude/settings.json" "$DIR/settings-permissions.snippet.json"
+        lp="${AIGI_LOCAL_PERMS:-$DIR/settings-permissions.local.json}"
+        [ -f "$lp" ] && sl_strip_perms "$HOME/.claude/settings.json" "$lp"
+        disable_agent_teams "$HOME/.claude/settings.json"
+        unseed_advisor_model "$HOME/.claude/settings.json"
+      fi
       restore_global_pointer "$HOME/.claude/CLAUDE.md"
       ;;
     codex)
       remove_codex_skills "$HOME/.codex/skills"
       remove_roles_dir "$HOME/.codex/agents" toml "$DIR/roles/codex"
       remove_skill_links "$HOME/.codex/skills"
-      strip_hooks "$HOME/.codex/hooks.json"
+      if [ "$HAS_JQ" = 1 ]; then
+        strip_hooks "$HOME/.codex/hooks.json"
+      fi
       strip_codex_block "$HOME/.codex/config.toml"
       strip_codex_notification_defaults "$HOME/.codex/config.toml"
       restore_global_pointer "$HOME/.codex/AGENTS.md"
@@ -383,16 +415,20 @@ for t in "${targets[@]}"; do
       remove_commands_dir "$HOME/.cursor/commands"
       remove_roles_dir "$HOME/.cursor/agents" md "$DIR/roles/cursor"
       remove_skill_links "$HOME/.cursor/skills"
-      strip_hooks "$HOME/.cursor/hooks.json"
-      cursor_hooks_cleanup "$HOME/.cursor/hooks.json"
-      sl_strip_perms "$HOME/.cursor/cli-config.json" "$DIR/settings-permissions.cursor.snippet.json"
+      if [ "$HAS_JQ" = 1 ]; then
+        strip_hooks "$HOME/.cursor/hooks.json"
+        cursor_hooks_cleanup "$HOME/.cursor/hooks.json"
+        sl_strip_perms "$HOME/.cursor/cli-config.json" "$DIR/settings-permissions.cursor.snippet.json"
+      fi
       ;;
     gemini)
       # Legacy cleanup only — the Gemini CLI is retired, so this strips whatever
       # a pre-retirement install left behind rather than diffing against a
       # source dir that no longer exists.
       remove_generated_toml "$HOME/.gemini/commands"
-      strip_hooks "$HOME/.gemini/settings.json"
+      if [ "$HAS_JQ" = 1 ]; then
+        strip_hooks "$HOME/.gemini/settings.json"
+      fi
       restore_global_pointer "$HOME/.gemini/GEMINI.md"
       if [ -f "$HOME/.gemini/policies/gemini-guardrails.toml" ]; then
         rm -f "$HOME/.gemini/policies/gemini-guardrails.toml"
@@ -400,14 +436,18 @@ for t in "${targets[@]}"; do
       fi
       ;;
     antigravity)
-      strip_antigravity_hooks "$HOME/.gemini/antigravity-cli/hooks.json"
+      if [ "$HAS_JQ" = 1 ]; then
+        strip_antigravity_hooks "$HOME/.gemini/antigravity-cli/hooks.json"
+      fi
       remove_roles_dir "$HOME/.gemini/config/agents" md "$DIR/roles/antigravity"
       remove_skill_links "$HOME/.gemini/config/skills"
       # Fill in @HOME@ exactly as install-settings.sh did, so the subtraction matches.
-      ag_snip="$(mktemp)"; TMPFILES+=("$ag_snip")
-      jq --arg h "$HOME" '.permissions |= with_entries(.value |= map(gsub("@HOME@"; $h)))' \
-        "$DIR/settings-permissions.antigravity.snippet.json" > "$ag_snip" \
-        && sl_strip_perms "$HOME/.gemini/antigravity-cli/settings.json" "$ag_snip"
+      if [ "$HAS_JQ" = 1 ]; then
+        ag_snip="$(mktemp "${TMPDIR:-/tmp}/aigi.XXXXXX")"; TMPFILES+=("$ag_snip")
+        jq --arg h "$HOME" '.permissions |= with_entries(.value |= map(gsub("@HOME@"; $h)))' \
+          "$DIR/settings-permissions.antigravity.snippet.json" > "$ag_snip" \
+          && sl_strip_perms "$HOME/.gemini/antigravity-cli/settings.json" "$ag_snip"
+      fi
       ;;
     *) echo "  unknown target: $t (use: claude codex cursor antigravity | gemini for legacy cleanup)" >&2;;
   esac
@@ -447,6 +487,9 @@ if [ -f "$HOME/.local/bin/timeout" ] && grep -q 'agent-global-instructions' "$HO
   rm -f "$HOME/.local/bin/timeout"
   echo "  removed $HOME/.local/bin/timeout (portable timeout shim)"
 fi
+if [ "$ALL_TARGETS" = 1 ]; then
+  aigi_jq_remove_ours
+fi
 # The tool-agnostic worktree sweep CLI install-hooks.sh copied out of hooks/.
 # Content-checked against our own header, so a foreign file parked at that path
 # is never removed. (The hook wiring and the copies under each tool's hooks dir
@@ -468,7 +511,7 @@ pv_finish
 # deleting it is the one irreversible step here — typed confirmation only.
 if [ "$PURGE" = 1 ] && [ -d "$PV_STATE" ]; then
   echo "This deletes $PV_STATE, including every edited file the installer saved for you in preserved/."
-  ans=""; read -r -p 'Type "purge" to confirm: ' ans </dev/tty 2>/dev/null || true
+  ans=""; read -r -p 'Type "purge" to confirm: ' ans <"${AIGI_TTY:-/dev/tty}" 2>/dev/null || true
   if [ "$ans" = purge ]; then rm -rf "$PV_STATE"; echo "  removed $PV_STATE"
   else echo "  kept $PV_STATE (not confirmed)"; fi
 fi

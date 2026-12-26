@@ -35,8 +35,12 @@ sources it found and which it didn't, and its main output is an HTML report:
 
 ## Quick start
 
-Requirements: git, bash 3.2+ (macOS' stock bash works), and `jq` (for the
-hook and settings installers).
+Requirements: git and bash 3.2+ (macOS' stock bash works). No Homebrew is
+required: macOS 15+ ships `jq`, and on macOS Intel (`x86_64`, 10.12+), macOS
+Apple Silicon (`arm64`, 13+), and Linux `x86_64`/`arm64` without `jq`,
+`./install.sh` downloads the official SHA-256-verified standalone `jq` binary to
+`~/.local/bin/jq` (asking first interactively; automatic with `--yes`). Other
+platforms/architectures install `jq` manually.
 
 ```bash
 git clone <this repo> && cd agent-global-instructions

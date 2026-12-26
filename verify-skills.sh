@@ -33,6 +33,7 @@ if command -v sha256sum >/dev/null 2>&1; then sha() { sha256sum | cut -d' ' -f1;
 elif command -v shasum   >/dev/null 2>&1; then sha() { shasum -a 256 | cut -d' ' -f1; }
 else echo "verify-skills: need sha256sum or shasum" >&2; exit 2; fi
 
+if ! command -v jq >/dev/null 2>&1 && [ -f "${HOME:-}/.local/bin/jq" ] && [ -x "${HOME:-}/.local/bin/jq" ]; then PATH="${PATH:+$PATH:}$HOME/.local/bin"; fi
 command -v jq >/dev/null 2>&1 || { echo "verify-skills: jq is required." >&2; exit 2; }
 [ -d "$SKILLS" ] || { echo "verify-skills: no $SKILLS" >&2; exit 2; }
 
@@ -62,7 +63,7 @@ case "${1:-}" in
     done
     exit 0;;
   --update)
-    tmp="$(mktemp)"; : > "$tmp"
+    tmp="$(mktemp "${TMPDIR:-/tmp}/aigi.XXXXXX")"; : > "$tmp"
     for n in "${names[@]}"; do
       jq -nc --arg n "$n" --arg h "$(tree_hash "$SKILLS/$n")" --arg c "$(tree_count "$SKILLS/$n")" \
         '{name:$n, files:($c|tonumber), treeHash:$h}' >> "$tmp"
