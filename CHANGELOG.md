@@ -1525,6 +1525,46 @@ so the log reads as the project's decision history, not just a list of diffs.
   bullet convention, same meaning.
 
 ### Fixed
+- **Install and hooks work on Intel Macs without Homebrew (2026-12-25, Gemini).**
+  The ask: installation failed on Intel Macs because Homebrew no longer supports
+  them with pre-built bottles.
+  - **What changed:**
+    - Added `lib/ensure-jq.sh` to locate or download the official `jqlang/jq`
+      standalone binary into `~/.local/bin/jq` (macOS `x86_64` 10.12+:
+      `jq-1.6`/`1.7.1`/`1.8.2` by OS version; macOS `arm64` 13+: `jq-1.7.1`/
+      `1.8.2`; Linux `x86_64`/`arm64`: `jq-1.8.2`) with pinned SHA-256
+      verification, quarantine clearing on macOS, `--version` smoke test,
+      atomic move, and `~/.ai/install-state/jq.sha256` ownership stamp.
+    - Wired `aigi_ensure_jq` into `install.sh`, `install-hooks.sh`, and
+      `install-settings.sh` (interactive prompt, automatic with `--yes`,
+      `AIGI_NO_DOWNLOAD=1` prints manual `curl` + SHA-256 and MacPorts hints
+      on macOS instead of `brew`). `install.sh --plan` runs without `jq` or
+      writes and reports `AIGI_NO_DOWNLOAD=1` / unsupported platforms.
+    - Updated `uninstall.sh` to find `~/.local/bin/jq`, remove its
+      SHA-256-matched copy only on full uninstall (leaving foreign binaries
+      alone), and allow `--purge` afterwards without `jq` when no owned hooks
+      or permission rules remain.
+    - Added a `~/.local/bin/jq` `PATH` fallback (`-f` and `-x`) to all 11
+      hooks, `customize.sh`, `model-pick`, `lm`, `audit.sh`, `verify-skills.sh`,
+      validators, evals, and `test.sh`, so GUI-launched hosts that omit
+      `~/.local/bin` still run guards and CLIs.
+    - Guarded all `jq -e` call sites with `[ -n ... ]` / `[ -s ... ]` so
+      `jq 1.6` exiting `0` on empty input cannot cause false positives (notably
+      the GitLab merge proof in `hooks/worktree-reap.sh`, JSON validators, and
+      `lib/preserve.sh`).
+    - Replaced the few bare `mktemp` calls with explicit templates, updated
+      `README.md` and `docs/GUIDE.md`, and added `t_standalone_jq_bootstrap`
+      (35 assertions) in `test.sh`.
+  - **Why this approach:** macOS only started shipping `/usr/bin/jq` in macOS
+    15 Sequoia, and Homebrew stopped building Intel macOS bottles in
+    September 2026 (Tier 3 unsupported). Auto-pruning only happens when a
+    working, non-aliased `jq` exists in a standard system directory
+    (`AIGI_SYSTEM_JQ_DIRS`, default `/usr/bin:/bin`) that is on `PATH`, so
+    GUI-launched hooks never lose their `jq` after a terminal install.
+  - **Considered and rejected:** recommending `brew install jq` (fails/builds
+    from source on Intel Macs); blindly trusting `~/.local/bin/jq` or `PATH`
+    `jq` without checking `-f` / `--version`; auto-pruning for terminal-only
+    directories like `/opt/local/bin` or symlink aliases.
 - **quality-nudge stays fast with thousands of new files (2026-12-17, Claude).**
   The problem: the turn-end hook started several processes per untracked file,
   so a large uncommitted batch could hold a turn for minutes.

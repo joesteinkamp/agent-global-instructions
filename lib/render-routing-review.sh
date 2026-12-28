@@ -7,13 +7,14 @@
 # has to order. Self-contained HTML (no network), light and dark, every string
 # escaped. Writes only <out.html>.
 set -u
+if ! command -v jq >/dev/null 2>&1 && [ -f "${HOME:-}/.local/bin/jq" ] && [ -x "${HOME:-}/.local/bin/jq" ]; then PATH="${PATH:+$PATH:}$HOME/.local/bin"; fi
 command -v jq >/dev/null 2>&1 || { echo "render-routing-review: jq is required" >&2; exit 2; }
 [ $# -eq 4 ] || { echo "usage: render-routing-review.sh <current.json|-> <proposed.json> <observations.json> <out.html>" >&2; exit 2; }
 cur="$1" new="$2" obs="$3" out="$4"
 [ "$cur" = - ] && cur=/dev/null
 curj="$( [ -s "$cur" ] && jq -c . "$cur" 2>/dev/null || echo '{"models":{},"kinds":{}}')"
 obsj="$( [ -s "$obs" ] && jq -c . "$obs" 2>/dev/null || echo '{"entries":[]}')"
-jq -e . "$new" >/dev/null 2>&1 || { echo "render-routing-review: $new is not valid JSON" >&2; exit 2; }
+[ -s "$new" ] && jq -e . "$new" >/dev/null 2>&1 || { echo "render-routing-review: $new is not valid JSON" >&2; exit 2; }
 
 body="$(jq -r --argjson C "$curj" --argjson O "$obsj" '
   def e: tostring | @html;

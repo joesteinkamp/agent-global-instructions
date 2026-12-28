@@ -8,11 +8,12 @@
 # and active (non-stale) observations form no cycle in a kind.
 # Exit 0 valid, 1 invalid (each problem on its own line), 2 bad usage.
 set -u
+if ! command -v jq >/dev/null 2>&1 && [ -f "${HOME:-}/.local/bin/jq" ] && [ -x "${HOME:-}/.local/bin/jq" ]; then PATH="${PATH:+$PATH:}$HOME/.local/bin"; fi
 command -v jq >/dev/null 2>&1 || { echo "check-routing: jq is required" >&2; exit 2; }
 [ $# -ge 1 ] || { echo "usage: check-routing.sh <strengths.json> [observations.json]..." >&2; exit 2; }
 s="$1"; shift
 [ -f "$s" ] || { echo "check-routing: no such file: $s" >&2; exit 2; }
-jq -e . "$s" >/dev/null 2>&1 || { echo "error: $s is not valid JSON"; exit 1; }
+[ -s "$s" ] && jq -e . "$s" >/dev/null 2>&1 || { echo "error: $s is not valid JSON"; exit 1; }
 
 errs="$(jq -r '
   def kinds: ["architecture","frontend","build","review","product-design","graphic-design","motion-design","research","writing","mechanical"];
@@ -56,7 +57,7 @@ errs="$(jq -r '
 for o in "$@"; do
   [ -f "$o" ] || { errs="${errs:+$errs
 }$o: no such file"; continue; }
-  jq -e . "$o" >/dev/null 2>&1 || { errs="${errs:+$errs
+  [ -s "$o" ] && jq -e . "$o" >/dev/null 2>&1 || { errs="${errs:+$errs
 }$o: not valid JSON"; continue; }
   oe="$(jq -r --slurpfile S "$s" --arg f "$(basename "$o")" '
     def kinds: ["architecture","frontend","build","review","product-design","graphic-design","motion-design","research","writing","mechanical"];

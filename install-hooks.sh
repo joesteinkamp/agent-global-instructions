@@ -20,7 +20,13 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 SRC="$DIR/hooks"
 # shellcheck source=lib/preserve.sh
 . "$DIR/lib/preserve.sh"
-command -v jq >/dev/null 2>&1 || { echo "jq is required." >&2; exit 1; }
+# shellcheck source=lib/ensure-jq.sh
+. "$DIR/lib/ensure-jq.sh"
+if pv_planning; then
+  aigi_jq_find || true
+else
+  aigi_ensure_jq || exit 1
+fi
 
 # Single source of truth for the hook scripts. Drives the copy loop AND the jq
 # idempotency filter, so they can't drift. HOOK_RE matches /<our-script>.sh
@@ -178,7 +184,7 @@ claude_hooks_restricted() {
   fi
   for f in "$d/managed-settings.json" "$d"/managed-settings.d/*.json; do
     [ -f "$f" ] || continue
-    jq -e '.allowManagedHooksOnly == true or .disableAllHooks == true' "$f" >/dev/null 2>&1 && return 0
+    [ -s "$f" ] && jq -e '.allowManagedHooksOnly == true or .disableAllHooks == true' "$f" >/dev/null 2>&1 && return 0
   done
   return 1
 }

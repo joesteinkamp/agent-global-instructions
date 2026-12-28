@@ -22,6 +22,7 @@
 # 3 blocked. A graded run with no successful cross-vendor grade is with-issues; a
 # --gates-only run can pass its gates but is never a receipt.
 set -uo pipefail
+if ! command -v jq >/dev/null 2>&1 && [ -f "${HOME:-}/.local/bin/jq" ] && [ -x "${HOME:-}/.local/bin/jq" ]; then PATH="${PATH:+$PATH:}$HOME/.local/bin"; fi
 
 # Portable realpath (macOS before 12.3 has no readlink -f).
 realpath_() { python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1"; }
@@ -215,10 +216,10 @@ print("denied" if hit.get("denied_actions") else "ok"); print(hit.get("response"
 # (TASK_EVAL_WEAK_GRADERS, a model regex), a pass drops to with-issues with a note.
 mark_weak_grade() {
   local v="$1" t
-  jq -e --arg weak "${TASK_EVAL_WEAK_GRADERS:-gpt-6-luna|luna|hydrogen|haiku}" \
+  [ -s "$v" ] && jq -e --arg weak "${TASK_EVAL_WEAK_GRADERS:-gpt-6-luna|luna|hydrogen|haiku}" \
      '(.graders | length) > 0 and ([.graders[] | select(.model | test($weak; "i") | not)] | length == 0)' "$v" >/dev/null || return 0
   echo "task-eval: only a weak fallback grader ran; re-grade when the primary is back" >&2
-  t="$(mktemp)"
+  t="$(mktemp "${TMPDIR:-/tmp}/aigi.XXXXXX")"
   jq '.graderNote = ([.graderNote // empty, "graded only by a fallback model below T1; re-run when the primary grader is available"] | join("; ")) | if .verdict == "pass" then .verdict = "with-issues" else . end' "$v" > "$t" && mv "$t" "$v"
 }
 
@@ -237,7 +238,7 @@ after_source() {
 # mark_verified <verdict.json> <n>: records how many image codes the last grader read
 # back. Fewer than it was shown means it skimmed: a pass drops to with-issues.
 mark_verified() {
-  local v="$1" n="$2" t; t="$(mktemp)"
+  local v="$1" n="$2" t; t="$(mktemp "${TMPDIR:-/tmp}/aigi.XXXXXX")"
   jq --argjson n "$n" '
     .graders[-1].imagesVerified = $n
     | if $n < (.graders[-1].imagesShown // 0) then
@@ -253,7 +254,7 @@ mark_verified() {
 # directly, so the merge is covered without a live grader.
 merge_grade() {
   local v="$1" json="$2" cli="$3" model="$4" author="$5" shown="$6" total="$7" tmp
-  tmp="$(mktemp)"
+  tmp="$(mktemp "${TMPDIR:-/tmp}/aigi.XXXXXX")"
   jq --argjson g "$json" --arg cli "$cli" --arg model "$model" --arg fam "$(family_of "$cli" "$model")" --arg author "$author" \
      --argjson shown "$shown" --argjson total "$total" '
     ([.evidence.screenshots[] | .id, (.id + "~diff")] + [.gates.results[] | .id]) as $refs
@@ -528,7 +529,7 @@ cmd_run() {
     # with-issues and says why, so the TASK_EVAL line and the receipt both show it.
     if [ "$ok" = 0 ]; then
       echo "task-eval: no cross-vendor grade: $why" >&2
-      local t; t="$(mktemp)"
+      local t; t="$(mktemp "${TMPDIR:-/tmp}/aigi.XXXXXX")"
       jq --arg why "$why" '.graderStatus = "failed" | .graderNote = $why | if .verdict == "pass" then .verdict = "with-issues" else . end' "$RUN/verdict.json" > "$t" && mv "$t" "$RUN/verdict.json"
     fi
   fi
@@ -541,7 +542,7 @@ cmd_run() {
   # A contract-invalid verdict is never reported as its claimed verdict.
   if [ "$invalid" = 1 ]; then
     # Mark it on disk too, so the hook and receipt never read the claimed verdict.
-    local t; t="$(mktemp)"
+    local t; t="$(mktemp "${TMPDIR:-/tmp}/aigi.XXXXXX")"
     jq --rawfile c "$RUN/contract.txt" '.contractErrors = ($c | split("\n") | map(select(length > 0)))' "$RUN/verdict.json" > "$t" 2>/dev/null && mv "$t" "$RUN/verdict.json" || rm -f "$t"
     { result_line "$RUN" 2>/dev/null || echo "TASK_EVAL pack=$pack verdict=x run=$RUN"; } | sed 's/ verdict=[^ ]* / verdict=invalid /'; return 2
   fi

@@ -23,12 +23,13 @@
 #  11. authorFamily is a known family (Anthropic, Google, OpenAI, xAI)
 #  10. finding severities come from the schema's enum
 set -uo pipefail
+if ! command -v jq >/dev/null 2>&1 && [ -f "${HOME:-}/.local/bin/jq" ] && [ -x "${HOME:-}/.local/bin/jq" ]; then PATH="${PATH:+$PATH:}$HOME/.local/bin"; fi
 DIR="$(cd "$(dirname "$0")" && pwd)"
 SCHEMA="$DIR/verdict-v1.schema.json"
 
 check() {
   local f="$1"
-  jq -e . "$f" >/dev/null 2>&1 || { echo "  not valid JSON"; return 1; }
+  [ -s "$f" ] && jq -e . "$f" >/dev/null 2>&1 || { echo "  not valid JSON"; return 1; }
   jq -r --slurpfile s "$SCHEMA" '
     def enum(p): ($s[0] | getpath(p).enum);
     . as $v

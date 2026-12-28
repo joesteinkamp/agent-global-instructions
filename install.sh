@@ -110,6 +110,21 @@ fi
 # behaves the same (G5): --yes, AIGI_UNATTENDED=1, or no terminal to open.
 if [ -n "$yes_flag" ] || pv_unattended; then AIGI_UNATTENDED=1; else AIGI_UNATTENDED=0; fi
 export AIGI_UNATTENDED
+# shellcheck source=lib/ensure-jq.sh
+. "$DIR/lib/ensure-jq.sh"
+if [ -n "$plan" ]; then
+  if ! aigi_jq_find; then
+    if [ "${AIGI_NO_DOWNLOAD:-0}" = 1 ]; then
+      echo "  note: jq is not installed (auto-download disabled by AIGI_NO_DOWNLOAD=1)"
+    elif aigi_jq_spec 2>/dev/null; then
+      echo "  note: jq is not installed — ./install.sh will download standalone jq ($AIGI_JQ_SPEC_VER) to ~/.local/bin/jq"
+    else
+      echo "  note: jq is not installed (no prebuilt standalone jq for this platform — install jq manually)"
+    fi
+  fi
+else
+  aigi_ensure_jq || exit 1
+fi
 # Read the conflict policy and the AI check from my-context.env through
 # customize.sh, which already owns parsing it; a flag beats the file.
 AIGI_ON_CONFLICT="${on_conflict:-$("$DIR/customize.sh" --on-conflict)}"
@@ -119,6 +134,7 @@ case "$AIGI_ON_CONFLICT" in replace|append|keep) ;; *) echo "unknown --on-confli
 export AIGI_ON_CONFLICT AIGI_AI_CHECK AIGI_AI_CHECK_CMD
 [ -n "$plan" ] && { AIGI_PHASE=plan; export AIGI_PHASE; }
 pv_run_init || exit 1
+trap '[ -n "${AIGI_RUN_DIR:-}" ] && rm -rf "$AIGI_RUN_DIR" || true' EXIT
 PV_OWN_RUN=""   # this script closes the run itself, below — not the first layer to finish
 
 if [ -n "$plan" ]; then

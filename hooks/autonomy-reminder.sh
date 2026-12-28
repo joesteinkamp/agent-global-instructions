@@ -16,6 +16,7 @@ set -u
 
 PLATFORM="${HOOK_PLATFORM:-claude}"
 cat > /dev/null   # drain stdin; nothing in the payload changes the message
+if ! command -v jq >/dev/null 2>&1 && [ -f "${HOME:-}/.local/bin/jq" ] && [ -x "${HOME:-}/.local/bin/jq" ]; then PATH="${PATH:+$PATH:}$HOME/.local/bin"; fi
 command -v jq >/dev/null 2>&1 || exit 0
 case "$PLATFORM" in claude|codex|cursor) ;; *) exit 0;; esac
 
