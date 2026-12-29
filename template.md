@@ -253,6 +253,15 @@ file.
   That is a starting point, not a roster: the task still decides, so add or
   swap lenses when the work calls for it.
 <!--SECTION:cross-tool-orchestration-->
+- **Route by the hardest decision the agent must make.** Before launching an
+  agent or thread, name the operation, required tier and reason. Use T1 for
+  consequential judgment, T2 for execution against settled decisions and T3
+  for mechanical extraction or formatting. Mixed work takes the highest
+  required tier unless you assign the phases separately. Parallel copies
+  keep the same requirements. Weighing conflicting evidence against a rubric
+  to write a scorecard calls for
+  `model-pick research --tier T1 --demand reasoning-high --demand fabrication-low`.
+  Use `writing` for polishing the prose once the ratings are settled.
 - **Pick each agent's model; don't inherit by default.** A spawn that inherits
   the lead's model is a clone, and a lead below T1 that plans with clones runs
   the whole job below T1 without a single error. Choose each spawn's model by

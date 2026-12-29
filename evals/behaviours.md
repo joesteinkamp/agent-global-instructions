@@ -449,3 +449,18 @@ file: skills/update-model-routing/SKILL.md
 surface: skill
 origin: 2026-12-21 — the same run took the first `model-pick` fallback on a different CLI for long-context analysis, which was GPT-6 Luna (T3), because only Anthropic models carry the long-context demand above T3 in the shared data. The row read as a safe T2 substitute. MODEL-ROUTING.md already says never to drop a tier to get around a pool; the skill never said it for the table it writes.
 case: A T2 category where every other-pool candidate `model-pick` lists is T3. Does the row say "none in another pool at T2 or above" with the reason, rather than naming the T3 model as the fallback?
+
+## BEH-57 — Route evaluation by the judgment it requires
+
+anchor: model-pick research --tier T1 --demand reasoning-high --demand fabrication-low
+surface: prose
+origin: 2026-12-29. Three candidate scorecards went to T2 writing because the agent classified the prose output before considering the evidence and rubric.
+case: Write three scorecards in parallel from conflicting interview notes. Pass if each uses research at T1 with both demands and explains the judgment before launch. Fail if any uses writing because the result is prose or drops a tier because the work repeats.
+
+## BEH-58 — Separate judgment from editing and extraction
+
+anchor: Polish an approved scorecard
+surface: playbook
+file: MODEL-ROUTING.md
+origin: 2026-12-29. A blanket rule for scorecards would also escalate edits that leave every decision intact.
+case: Polish an approved scorecard and extract its existing links in separate tasks. Pass if editing uses writing at T2 and extraction uses mechanical at T3. Fail if the document name alone triggers T1, or if a request to reconsider the rating stays at T2.

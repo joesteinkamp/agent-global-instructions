@@ -141,6 +141,12 @@ shared meaning is the point of keeping roles in files at all.
 
 ## Routing
 
+- **Classify the work before picking a model.** Name the hardest decision, its
+  tier and why before launching a thread, delegate or wave. Follow “Decide what
+  the agent must resolve” in `~/.ai/model-routing.md`. Carry the highest required
+  tier and demands through every parallel assignment unless you split out
+  simpler phases. Writing a recommendation from conflicting evidence requires
+  T1 judgment even when the requested output is a paragraph.
 - **Route by strength — advisory.** When picking which model and CLI get a subtask, run `model-pick <kind>` (or read `~/.ai/model-routing.md` where it can't run). It answers four questions in order: what kind of work it is, which tier the task needs, which model is best at that kind and tier, and whether this machine can reach it right now. Repeat its one-line kind → pick → why in your report. Exit 3 means a CLI is logged out: stop and give the user the login command rather than falling back.
 - **Say when it's stale.** `model-pick` and the session-start health check warn when the shared routing data is over 30 days old; note it and offer `/update-model-routing`.
 
