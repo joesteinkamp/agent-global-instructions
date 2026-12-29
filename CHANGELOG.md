@@ -182,6 +182,13 @@ so the log reads as the project's decision history, not just a list of diffs.
   never route UI copy to it).
 
 ### Changed
+- **Route work by the hardest decision it requires (2026-12-29, Codex).**
+  Three candidate evaluations went to a writing model because the deliverable
+  was prose. The user asked for a general rule that accounts for the judgment
+  involved. Agents now explain the operation and tier before launch and keep
+  the highest required tier across parallel copies. A blanket T1 rule for
+  scorecards would also escalate routine edits and link extraction. BEH-59
+  and BEH-60 distinguish those tasks from weighing evidence against a rubric.
 - **Claude Code starts `/loop` when it cannot read hook policy (2026-12-22, Claude and Codex).**
   On December 21, a security hook blocked the settings check. The agent still
   offered `/goal`, and Claude Code rejected it when the user pasted it. The user
