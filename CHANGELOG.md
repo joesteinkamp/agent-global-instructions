@@ -187,8 +187,19 @@ so the log reads as the project's decision history, not just a list of diffs.
   was prose. The user asked for a general rule that accounts for the judgment
   involved. Agents now explain the operation and tier before launch and keep
   the highest required tier across parallel copies. A blanket T1 rule for
-  scorecards would also escalate routine edits and link extraction. BEH-59
-  and BEH-60 distinguish those tasks from weighing evidence against a rubric.
+  scorecards would also escalate routine edits and link extraction. BEH-61
+  and BEH-62 distinguish those tasks from weighing evidence against a rubric.
+- **Long runs: goals cover the whole outcome and are prepared up front (2026-12-25, Claude).**
+  - **Ask:** "How the hell do I get you to start doing 40+ hours of work
+    autonomously?", then capture it here.
+  - **What changed:** a goal-scope rule in `template.md`, a preparation checklist
+    and `/goal` line in the orchestration playbook, a budget note in `swarm`,
+    reminder and guide wording, BEH-59 and BEH-60.
+  - **Why:** of six past goals, three were small, two hit the usage limit and one
+    had an unreachable condition. None hit a turn cap.
+  - **Rejected:** an hours target (rewards padding); a higher default wave cap
+    (spends more without your say); "never did X" goal conditions (one slip makes
+    them impossible).
 - **Claude Code starts `/loop` when it cannot read hook policy (2026-12-22, Claude and Codex).**
   On December 21, a security hook blocked the settings check. The agent still
   offered `/goal`, and Claude Code rejected it when the user pasted it. The user

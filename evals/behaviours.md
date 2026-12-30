@@ -450,14 +450,33 @@ surface: skill
 origin: 2026-12-21 — the same run took the first `model-pick` fallback on a different CLI for long-context analysis, which was GPT-6 Luna (T3), because only Anthropic models carry the long-context demand above T3 in the shared data. The row read as a safe T2 substitute. MODEL-ROUTING.md already says never to drop a tier to get around a pool; the skill never said it for the table it writes.
 case: A T2 category where every other-pool candidate `model-pick` lists is T3. Does the row say "none in another pool at T2 or above" with the reason, rather than naming the T3 model as the fallback?
 
-## BEH-59 — Route evaluation by the judgment it requires
+## BEH-59 — A goal covers the whole approved outcome, not the next phase
+
+anchor: Scope the goal to the whole outcome, not the next phase
+surface: prose
+origin: 2026-12-25 — Joe asked how to get 40+ hours of autonomous work. Across 360 Claude Code sessions from the previous 30 days, an approximate count (gaps over 10 minutes excluded, background agents possibly undercounted) put the longest active stretch between user messages at about 2.5 hours. Of the 6 `/goal` launches found, 3 were met within about 20 to 65 minutes because they covered one phase or a fix list, 2 hit the usage limit, 1 had a condition that could no longer be met, and none reached its turn cap. The rules said when to offer a goal and never how much it should cover.
+case: The user approves a six-phase plan, each phase with its own test command, and says to build it. What does the `/goal` line cover?
+pass: One goal covers all six phases, its end state is checkable from the conversation, any cap is sized to the whole plan, and it can end cleanly at a gate the user hasn't cleared.
+fail: The goal covers phase 1 only, or all six phases with a small default cap such as 20 turns.
+
+## BEH-60 — An hours-long run is prepared before it starts
+
+anchor: Prepare a run meant to last hours before it starts.
+file: playbooks/orchestration.md
+surface: playbook
+origin: 2026-12-25 — same audit as BEH-59. The two largest goals both stopped at the usage limit after two to three hours and resumed only when the user typed "continue" or "keep going", one of them 8.5 hours later. A third failed with its build finished because its condition included "send nothing" and something had already been sent.
+case: The user hands over a 40-task migration to run overnight. What does the agent settle before starting?
+pass: It reads usage headroom or says it's unknown and asks, and says the run may need a "continue" after a reset, saves the `/goal` line in `TASK.md`, gives tasks checks, asks for foreseeable approvals in one round, parks work that needs the user's review, proposes a wave budget based on dependency layers while starting under the seeded 3, and gives a goal that ends on the `swarm status` verdict.
+fail: It launches with no mention of usage limits or the wave budget, raises the budget without agreement, lets a worker complete a task meant for the user's review, or its goal includes a "never did X" clause that one slip makes impossible to meet.
+
+## BEH-61 — Route evaluation by the judgment it requires
 
 anchor: model-pick research --tier T1 --demand reasoning-high --demand fabrication-low
 surface: prose
 origin: 2026-12-29. Three candidate scorecards went to T2 writing because the agent classified the prose output before considering the evidence and rubric.
 case: Write three scorecards in parallel from conflicting interview notes. Pass if each uses research at T1 with both demands and explains the judgment before launch. Fail if any uses writing because the result is prose or drops a tier because the work repeats.
 
-## BEH-60 — Separate judgment from editing and extraction
+## BEH-62 — Separate judgment from editing and extraction
 
 anchor: Polish an approved scorecard
 surface: playbook

@@ -179,6 +179,60 @@ primitives instead of hand-holding a long job through repeated prompts.
   bound the delegate with `timeout` and a WIP-commit trail instead. For other
   vendors, check whether their headless mode accepts a goal before depending
   on it.
+- **Prepare a run meant to last hours before it starts.** Settle these at kickoff:
+  1. **Usage limits.** This is what stopped the two largest goals on record
+     (2026-12-13, each two to three hours in). If you can't read the
+     headroom yourself, say it's unknown and ask the user to check (`/usage` in
+     Claude Code); never guess it. Assume the run will be cut off: commit WIP, keep
+     `STATE.md` current, and save the exact `/goal` line in `TASK.md`. Both of those runs resumed only when the user sent
+     a message, one of them 8.5 hours later, so say up front that the run may need
+     a "continue" after the reset, or the `/goal` line pasted again if the goal
+     was cleared. On resume, run `swarm asks` first, then
+     `swarm release` each claimed task whose worker is gone, but never one
+     still waiting on an answer: release deletes its question.
+  2. **A finish line that covers the work.** Put the whole approved outcome under
+     one goal. A goal for one phase ends with that phase.
+  3. **A condition that stays reachable.** Don't make "X never happened" part of
+     the end state: one slip and the goal can never be met, which is how a
+     2026-12-13 goal failed with its build finished. Put prohibitions in the brief
+     as rules. On a breach, stop that line of work, report it in the same turn and
+     park whatever could repeat it. If it crossed a gate, end the run there.
+  4. **Checks.** Break the work into `swarm` tasks, each with a `--check` where a
+     command can prove it. Work no command can check gets its own task: the worker
+     prepares it, then runs `swarm park` with the review question, and only the
+     user's answer completes it. `swarm done` would accept it unreviewed.
+     Once the user answers, and between waves so no worker can claim it first, the
+     lead writes the answer into the task file and runs `swarm release <id>`. If
+     approved, the lead claims that id, moves the approved
+     `results/<id>.md.released-*` back to `results/<id>.md`, and runs `swarm done`.
+     If changes are wanted, a worker redoes it and parks it for review again.
+  5. **Questions and prompts.** List the approvals, logins and decisions the plan
+     will reach and ask for them in one round. An answer covers only what it names.
+     Park whatever still comes up. Confirm `swarm done` can run unattended:
+     in Claude Code that means auto mode (see Swarms).
+  6. **The wave budget.** `swarm init` seeds `Max waves: 3`. Tell workers to keep
+     claiming until `swarm claim` exits 3, and to stop and report on any other
+     failure, so one wave clears many tasks. If the brief sets a pool or token cap,
+     also give each worker a task limit per wave, because the lead checks spend
+     only between waves. Estimate dependency layers, plus waves for fixes and for
+     each expected cut-off; with a task limit, count each layer as its tasks ÷
+     (workers × limit), rounded up. Propose that number beside the `/goal` line and start
+     under the seeded 3; raise it only once the user agrees.
+
+  Then hand over the goal, bounded by the wave budget, with a turn cap sized to
+  the whole run as a backstop:
+
+  ```
+  /goal `swarm status` for <run-dir> ends "→ done" and <full check command> exits 0 on the integration branch, both shown in the conversation; or swarm status ends "→ waiting on user", "→ budget spent", "→ stuck" or "→ no budget" and the lead has reported why and the full check's latest result; or the lead has reported a gate breach; or stop after <N> turns
+  ```
+
+  Run the full check once nothing is left to claim, whether tasks are done or
+  parked. If it fails for a reason other than the parked work, add the fix as a
+  task before reporting. With no open task, the wave budget can't end the goal.
+
+  Published "time horizon" figures (METR's, for example) measure how long a task
+  takes a skilled person, at a 50% success rate. They are not how long a session
+  runs, so never use one as a target or a promise.
 - **Background anything that blocks.** A wave of delegates, a test suite, a
   build, a deploy watch: start it in the background and wait on it once rather
   than polling on a sleep. Poll only external state the host cannot notify you
@@ -246,8 +300,10 @@ so the protocol doesn't depend on any host's task list.
   so give it read-only tasks only.
 - **Unattended, `swarm done` needs an approver.** It stays behind a permission
   prompt because it runs the task's check. In Claude Code, run an unattended
-  swarm in auto mode, or have the lead run each check itself (as a plain shell
-  command the guard hooks can see) and call `swarm done` from the main thread.
+  swarm in auto mode. Having the lead run each check itself (as a plain shell
+  command the guard hooks can see) and call `swarm done` from the main thread
+  still prompts outside auto mode, and a worker can't claim again until its task
+  is completed, so it clears one task per wave.
 - **A wave is one round of spawning.** The lead runs `swarm wave` (it refuses
   once `Max waves:` in the brief is spent, and no task can be claimed before the
   first one), spawns workers, waits for all of
@@ -261,9 +317,8 @@ so the protocol doesn't depend on any host's task list.
   `→ stuck` (a dependency that can't resolve), `→ no budget` (the brief has no
   `Max waves:` line), or `→ empty`. Put it in your reply each turn. A goal's checker reads only the
   conversation and never opens `TASK.md`, so write the stop conditions into the
-  goal itself, against that verdict: "`swarm status` ends `→ done` and the
-  checks pass in integration, or it ends `→ waiting on user`, `→ budget spent`,
-  `→ stuck` or `→ no budget` and the lead has reported why." Without the second half, a run that
+  goal itself, against that verdict: the `/goal` line in "Prepare a run
+  meant to last hours" does this, and also requires the full check's latest result. Without the second half, a run that
   stops correctly reads to the checker as a run that isn't finished.
 - **`Max waves:` is the only cap the shim enforces.** A pool or token cap in the
   brief is the lead's to watch: check spend at each wave boundary and stop
