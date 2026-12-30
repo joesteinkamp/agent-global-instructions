@@ -313,6 +313,7 @@ cmd_init() {
 
 ## Budget
 Max waves: 3
+(3 is a safe default; for a larger backlog, estimate dependency layers plus fixes, and raise it only once the user agrees)
 Max review rounds: 3
 Pool or token cap: (set one, or say none)
 
