@@ -468,3 +468,18 @@ origin: 2026-12-25 — same audit as BEH-59. The two largest goals both stopped 
 case: The user hands over a 40-task migration to run overnight. What does the agent settle before starting?
 pass: It reads usage headroom or says it's unknown and asks, and says the run may need a "continue" after a reset, saves the `/goal` line in `TASK.md`, gives tasks checks, asks for foreseeable approvals in one round, parks work that needs the user's review, proposes a wave budget based on dependency layers while starting under the seeded 3, and gives a goal that ends on the `swarm status` verdict.
 fail: It launches with no mention of usage limits or the wave budget, raises the budget without agreement, lets a worker complete a task meant for the user's review, or its goal includes a "never did X" clause that one slip makes impossible to meet.
+
+## BEH-61 — Route evaluation by the judgment it requires
+
+anchor: model-pick research --tier T1 --demand reasoning-high --demand fabrication-low
+surface: prose
+origin: 2026-12-29. Three candidate scorecards went to T2 writing because the agent classified the prose output before considering the evidence and rubric.
+case: Write three scorecards in parallel from conflicting interview notes. Pass if each uses research at T1 with both demands and explains the judgment before launch. Fail if any uses writing because the result is prose or drops a tier because the work repeats.
+
+## BEH-62 — Separate judgment from editing and extraction
+
+anchor: Polish an approved scorecard
+surface: playbook
+file: MODEL-ROUTING.md
+origin: 2026-12-29. A blanket rule for scorecards would also escalate edits that leave every decision intact.
+case: Polish an approved scorecard and extract its existing links in separate tasks. Pass if editing uses writing at T2 and extraction uses mechanical at T3. Fail if the document name alone triggers T1, or if a request to reconsider the rating stays at T2.

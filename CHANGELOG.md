@@ -182,6 +182,13 @@ so the log reads as the project's decision history, not just a list of diffs.
   never route UI copy to it).
 
 ### Changed
+- **Route work by the hardest decision it requires (2026-12-29, Codex).**
+  Three candidate evaluations went to a writing model because the deliverable
+  was prose. The user asked for a general rule that accounts for the judgment
+  involved. Agents now explain the operation and tier before launch and keep
+  the highest required tier across parallel copies. A blanket T1 rule for
+  scorecards would also escalate routine edits and link extraction. BEH-61
+  and BEH-62 distinguish those tasks from weighing evidence against a rubric.
 - **Long runs: goals cover the whole outcome and are prepared up front (2026-12-25, Claude).**
   - **Ask:** "How the hell do I get you to start doing 40+ hours of work
     autonomously?", then capture it here.

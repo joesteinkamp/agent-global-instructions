@@ -23,6 +23,24 @@ reasons. Where the script can't run, apply the same rules by hand from the data 
 maintainer's observations outrank the boards, and the user's explicit choice
 always wins.
 
+## Decide what the agent must resolve
+
+Ask what could go wrong even if the final prose were perfect. Choose the kind
+for that operation and the highest tier any part of the assignment requires.
+Keep that tier and its demands for every parallel copy. When phases have
+separate owners, route each phase independently. Before launch, state the
+operation, tier and reason alongside the picker's result.
+
+| Assignment | Decision required | Command |
+|---|---|---|
+| Write a candidate scorecard or reconcile panel feedback | Weigh evidence and apply a rubric to reach a consequential judgment | `model-pick research --tier T1 --demand reasoning-high --demand fabrication-low` |
+| Polish an approved scorecard | Improve wording while preserving ratings and rationale | `model-pick writing --tier T2` |
+| Extract links already listed in the scorecard | Copy exact values | `model-pick mechanical --tier T3` |
+
+If an edit reopens a rating, route the reassessment at T1. Apply the same
+test to strategy memos, performance reviews and technical recommendations.
+`reasoning-high` is a demand applied to a kind. There is no `reasoning` kind.
+
 ## Kinds of work
 
 | Kind | Covers | Default task tier |
